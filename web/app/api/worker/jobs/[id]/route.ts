@@ -1,0 +1,56 @@
+import { NextResponse } from "next/server";
+import { workerAuthorised } from "@/lib/auth";
+import { isUuid, q } from "@/lib/db";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/** Worker -> app: { type: "heartbeat" | "progress" | "done" | "failed", ... } */
+export async function POST(req: Request, { params }: Ctx) {
+  if (!workerAuthorised(req)) return NextResponse.json({ error: "unauthorised" }, { status: 401 });
+  const id = (await params).id;
+  if (!isUuid(id)) return NextResponse.json({ error: "bad id" }, { status: 400 });
+  const b = (await req.json().catch(() => null)) as {
+    type: string;
+    event?: Record<string, unknown>;
+    summary?: Record<string, unknown>;
+    outputs?: Record<string, string>;
+    error?: string;
+  } | null;
+  if (!b) return NextResponse.json({ error: "bad body" }, { status: 400 });
+
+  const prefix = `lectures/${id}/out/`;
+  switch (b.type) {
+    case "heartbeat":
+      await q("update lectures set heartbeat_at = now() where id = $1 and status = 'running'", [id]);
+      break;
+    case "progress": {
+      const e = b.event || {};
+      const ev = { stage: String(e.stage || ""), label: String(e.label || ""), status: String(e.status || "") };
+      await q(
+        "update lectures set progress = $2, heartbeat_at = now(), updated_at = now() where id = $1 and status = 'running'",
+        [id, JSON.stringify(ev)],
+      );
+      break;
+    }
+    case "done": {
+      const outputs = Object.fromEntries(
+        Object.entries(b.outputs || {}).filter(([, k]) => typeof k === "string" && k.startsWith(prefix)),
+      );
+      await q(
+        `update lectures set status = 'done', summary = $2, outputs = $3, progress = null,
+                error = null, updated_at = now() where id = $1 and status = 'running'`,
+        [id, JSON.stringify(b.summary || {}), JSON.stringify(outputs)],
+      );
+      break;
+    }
+    case "failed":
+      await q(
+        "update lectures set status = 'failed', error = $2, updated_at = now() where id = $1 and status = 'running'",
+        [id, String(b.error || "unknown error").slice(0, 2000)],
+      );
+      break;
+    default:
+      return NextResponse.json({ error: "unknown type" }, { status: 400 });
+  }
+  return NextResponse.json({ ok: true });
+}

@@ -1,0 +1,80 @@
+# lecturecut configuration. Every key is optional - anything you leave out
+# falls back to the built-in default. Pass with:  lecturecut -c config.yaml
+
+encoder: h264_nvenc      # h264_nvenc | hevc_nvenc | libx264
+cq: 21                   # lower = better quality, bigger file (18-24 sensible)
+device: cuda             # cuda | cpu
+
+silence:
+  noise_db: -34.0        # anything quieter than this counts as silence.
+                         # Raise toward -28 in a noisy room, lower to -40 in a
+                         # treated studio. This is the single most useful dial.
+  detect_min: 0.35       # shortest silence to record (used as cut snap points)
+  threshold: 2.5         # pauses longer than this get cut
+  leave: 0.45            # seconds of pause left behind, so speech has air
+  head_tail_grace: 2.0   # ignore silence in the first/last N seconds
+
+events:                  # sneeze / cough / throat-clear / sip, via PANNs
+  enabled: true
+  window: 2.0
+  hop: 0.5
+  pad: 0.25              # extra margin around each event
+  batch_size: 32         # lower if you run out of VRAM
+
+transcribe:
+  enabled: true
+  model: large-v3        # tiny | base | small | medium | large-v3
+  compute_type: float16  # float16 on GPU, int8 on CPU
+  language: null         # null = autodetect, best for Hinglish code-switching
+  beam_size: 5
+  vad: true
+
+words:
+  profanity_list: wordlists/inappropriate_hinglish.txt
+  filler_list: wordlists/fillers.txt
+  filler_action: review  # review | cut. "cut" removes every filler - it makes
+                         # lectures choppy, so start with review.
+  min_word_prob: 0.45    # ignore low-confidence words to limit false positives
+  pad: 0.06
+
+retakes:                 # a line said, abandoned, and said again
+  enabled: true          # needs the transcript (transcribe.enabled)
+  min_words: 4           # shortest phrase that counts as a take
+  similarity: 0.7        # share of the earlier take that must be said again
+  max_gap: 120.0         # look this far ahead for the repeat (seconds)
+  cut_span: 20.0         # earlier take + stumble up to this long -> cut
+  cue_cut_span: 60.0     # ...up to this long if "ruk ja"/"ek baar aur"/"phir se"
+                         # is said inside it. Longer spans are flagged for
+                         # review only: a teacher repeating a definition on
+                         # purpose looks the same as a retake.
+
+vision:                  # presenter leaves frame
+  enabled: true
+  fps: 1.0               # frames sampled per second
+  conf: 0.35
+  min_gap: 3.0           # ignore absences shorter than this
+  pad: 0.5
+  presence_floor: 0.25   # if presenter visible in <25% of frames overall,
+                         # assume slide-only recording and skip this detector
+  require_silence: true  # only cut absences that overlap silence - a presenter
+                         # talking off to the side is still teaching
+
+plan:
+  snap_radius: 0.35      # how far a cut may move to land in silence
+  min_cut: 0.15
+  merge_gap: 0.30        # join cuts closer together than this
+  protect_speech: true   # never cut across a confidently-recognised word
+  max_removed_pct: 35.0  # abort if the plan removes more than this
+  min_keep: 0.40         # discard keep-slivers shorter than this
+
+render:
+  enabled: true
+  fade: 0.012            # audio fade at each join, kills clicks
+  preview: false         # also render a reel of only the cut moments
+  preview_context: 1.5
+
+report:
+  fps: 25.0              # timeline fps for EDL and marker timecodes
+  concept_sheet: true
+  topic_window: 300.0    # seconds per row in the topic map
+  srt: true

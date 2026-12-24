@@ -1,0 +1,47 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+
+# Models and media (large; downloaded by SETUP / the worker)
+models/
+*.pt
+*.onnx
+*.bin
+*.mp4
+*.mov
+*.mkv
+*.mts
+*.MTS
+*.m2ts
+*.wav
+*.mp3
+
+# Pipeline outputs and worker scratch
+reviewed/
+output/
+out/
+.work/
+worker_jobs/
+*_kit.zip
+
+# Web app
+web/node_modules/
+web/.next/
+web/.vercel/
+web/next-env.d.ts
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

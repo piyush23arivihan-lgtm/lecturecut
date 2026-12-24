@@ -1,0 +1,155 @@
+"""Word-level transcription with faster-whisper.
+
+Word timestamps are the point: they let us cut exactly one filler word out
+without touching the syllable either side of it.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, asdict
+from pathlib import Path
+
+log = logging.getLogger("lecturecut.transcribe")
+
+# Nudges Whisper toward code-switched Hinglish with NEET-Biology vocabulary,
+# which markedly improves term spelling (e.g. "glycolysis", "nephron").
+HINGLISH_PROMPT = (
+    "Yeh ek NEET Biology lecture hai. Topics: cell, mitochondria, photosynthesis, "
+    "glycolysis, Krebs cycle, DNA replication, transcription, translation, mitosis, "
+    "meiosis, nephron, neuron, hormone, enzyme, genetics, ecology, taxonomy. "
+    "Toh chaliye, aaj hum padhenge."
+)
+
+
+@dataclass
+class Word:
+    start: float
+    end: float
+    text: str
+    prob: float = 1.0
+
+
+@dataclass
+class Segment:
+    start: float
+    end: float
+    text: str
+    words: list[Word]
+
+
+def load_audio(audio: Path, sr: int = 16000):
+    """The audio as a float32 mono array at `sr`, ready for Whisper.
+
+    Handing faster-whisper an array instead of a path keeps PyAV out of it:
+    faster-whisper 1.2 calls av.open(..., metadata_errors=...), which PyAV 15+
+    no longer accepts, so a path fails with a TypeError on current installs.
+    The pipeline's wav is already 16 kHz mono PCM; anything else goes through
+    ffmpeg first."""
+    import numpy as np
+    import soundfile as sf
+
+    try:
+        info = sf.info(str(audio))
+        if info.samplerate == sr and info.channels == 1:
+            data, _ = sf.read(str(audio), dtype="float32")
+            return np.ascontiguousarray(data, dtype=np.float32)
+    except RuntimeError:
+        pass                                   # not something libsndfile reads
+    import subprocess
+    from .util import require_tool
+    require_tool("ffmpeg")
+    proc = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(audio),
+         "-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"could not decode {audio}: {proc.stderr.decode(errors='replace')[-500:]}")
+    return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+
+
+def transcribe(
+    audio: Path,
+    *,
+    model_size: str = "large-v3",
+    device: str = "cuda",
+    compute_type: str = "float16",
+    language: str | None = None,
+    beam_size: int = 5,
+    vad: bool = True,
+    initial_prompt: str | None = HINGLISH_PROMPT,
+) -> list[Segment]:
+    try:
+        from faster_whisper import WhisperModel  # type: ignore
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError(
+            "faster-whisper not installed. `pip install faster-whisper` "
+            "or run with --skip-transcribe."
+        ) from exc
+
+    from .paths import WHISPER_DIR
+
+    WHISPER_DIR.mkdir(parents=True, exist_ok=True)
+    log.info("loading whisper %s on %s", model_size, device)
+    try:
+        model = WhisperModel(model_size, device=device, compute_type=compute_type,
+                             download_root=str(WHISPER_DIR))
+    except Exception as exc:
+        log.warning("%s/%s unavailable (%s); falling back to CPU int8", device, compute_type, exc)
+        model = WhisperModel(model_size, device="cpu", compute_type="int8",
+                             download_root=str(WHISPER_DIR))
+
+    seg_iter, info = model.transcribe(
+        load_audio(audio),
+        language=language,              # None -> autodetect, right for code-switching
+        task="transcribe",
+        beam_size=beam_size,
+        word_timestamps=True,
+        vad_filter=vad,
+        vad_parameters={"min_silence_duration_ms": 500} if vad else None,
+        initial_prompt=initial_prompt,
+        condition_on_previous_text=False,  # stops runaway repetition on long files
+    )
+    log.info("detected language: %s (p=%.2f)", info.language, info.language_probability)
+
+    out: list[Segment] = []
+    for s in seg_iter:
+        words = [
+            Word(start=w.start, end=w.end, text=w.word.strip(), prob=getattr(w, "probability", 1.0) or 1.0)
+            for w in (s.words or [])
+            if w.start is not None and w.end is not None
+        ]
+        out.append(Segment(start=s.start, end=s.end, text=s.text.strip(), words=words))
+    log.info("transcribed %d segments, %d words", len(out), sum(len(s.words) for s in out))
+    return out
+
+
+def save(segments: list[Segment], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = [
+        {"start": s.start, "end": s.end, "text": s.text,
+         "words": [asdict(w) for w in s.words]}
+        for s in segments
+    ]
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def load(path: Path) -> list[Segment]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return [
+        Segment(start=s["start"], end=s["end"], text=s["text"],
+                words=[Word(**w) for w in s["words"]])
+        for s in raw
+    ]
+
+
+def write_srt(segments: list[Segment], path: Path) -> None:
+    from .util import hhmmss
+
+    lines = []
+    for i, s in enumerate(segments, 1):
+        a = hhmmss(s.start).replace(".", ",")
+        b = hhmmss(s.end).replace(".", ",")
+        lines += [str(i), f"{a} --> {b}", s.text, ""]
+    path.write_text("\n".join(lines), encoding="utf-8")

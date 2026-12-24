@@ -1,0 +1,76 @@
+# Words/phrases to CUT from lectures.
+# One per line. `#` starts a comment. A line wrapped in /slashes/ is raw regex.
+# Literals are matched against a folded form, so "bakwaas" also catches
+# "bakwas"/"bakvas". Edit freely - this list is yours to tune.
+
+# --- Hindi profanity / abuse (common Roman spellings) ---
+bakwas
+bakchodi
+bakchod
+chutiya
+chutiye
+gandu
+gaandu
+madarchod
+behenchod
+bhenchod
+bhosdike
+bhosadi
+harami
+haramkhor
+kamina
+kamine
+kutta
+kutte
+kutiya
+saala
+saale
+randi
+lavda
+lauda
+lund
+chod
+chodu
+jhatu
+tatti
+# Devanagari forms
+बकवास
+चूतिया
+गांडू
+हरामी
+कमीना
+साला
+कुत्ता
+
+# --- English profanity ---
+/^f+u+c+k/
+/^s+h+i+t/
+/^b+i+t+c+h/
+bastard
+asshole
+arsehole
+dick
+damn
+crap
+bloody
+/^wtf$/
+/^stfu$/
+
+# --- Off-topic / unprofessional asides common in raw coaching footage ---
+# (uncomment the ones you want cut)
+# pagal
+# idiot
+# stupid
+# nonsense
+# bewakoof
+# bewkoof
+
+# --- Recording-process chatter that must never reach students ---
+/^cut+$/
+retake
+/\bek baar aur\b/
+/\bphir se lete hain\b/
+/\bcamera band\b/
+/\brecording chal rahi\b/
+/\bmic check\b/
+/\bsound aa raha hai\b/

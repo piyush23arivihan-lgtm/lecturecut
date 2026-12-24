@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lecturecut"
+version = "1.0.0"
+description = "Automated first-pass review and cutting for raw lecture footage"
+requires-python = ">=3.9"
+dependencies = [
+  "numpy>=1.24",
+  "soundfile>=0.12",
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+full = ["faster-whisper>=1.0.3", "panns-inference>=0.1.1", "librosa>=0.10", "ultralytics>=8.1"]
+
+[project.scripts]
+lecturecut = "lecturecut.cli:main"
+
+[tool.setuptools]
+packages = ["lecturecut"]

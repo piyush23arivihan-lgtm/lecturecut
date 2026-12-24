@@ -1,0 +1,21 @@
+# NOTE: torch is installed separately by SETUP.bat, because the GPU build
+# comes from PyTorch's own index rather than PyPI. Keeping it out of this file
+# stops the offline kit from bundling two different torch wheels.
+
+numpy>=1.24
+soundfile>=0.12
+pyyaml>=6.0
+
+# Transcription (word-level timestamps)
+faster-whisper>=1.0.3
+
+# Audio event tagging (sneeze/cough/sip) - AudioSet CNN14
+panns-inference>=0.1.1
+librosa>=0.10
+
+# Presenter presence
+ultralytics>=8.1
+
+# Web worker (python -m lecturecut worker): S3 storage + talking to the web app
+boto3>=1.34
+requests>=2.31

@@ -1,0 +1,52 @@
+# Filler words. Default action is REVIEW, not cut - see config.yaml
+# (filler_action). Cutting every single one makes a lecture sound clipped;
+# flagging them lets you pick the worst offenders.
+
+# --- Hinglish fillers ---
+matlab
+yaani
+yani
+toh
+woh
+wo
+samjhe
+samjha
+theek
+thik
+accha
+acha
+haan
+han
+arre
+are
+are_yaar
+yaar
+bas
+kya
+aisa
+vaisa
+waisa
+/^(hmm+|umm+|uhh+|ahh+|aaa+|errr+)$/
+/\bmatlab ki\b/
+/\bkya bolte hain\b/
+/\bsamajh me aaya\b/
+/\bright\?*$/
+
+# --- English fillers ---
+basically
+actually
+literally
+obviously
+like
+okay
+ok
+so
+um
+uh
+er
+ah
+/\byou know\b/
+/\bi mean\b/
+/\bsort of\b/
+/\bkind of\b/
+/\bas such\b/

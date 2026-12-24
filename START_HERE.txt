@@ -1,0 +1,179 @@
+================================================
+  lecturecut  -  read this first
+================================================
+
+There are only 3 steps. No commands to type.
+
+
+STEP 0  -  EXTRACT THE ZIP FIRST   <-- IMPORTANT
+
+   Right-click  lecturecut.zip
+   Choose  "Extract All..."  then  Extract
+   Open the folder that appears.
+
+   Do NOT run the files from inside the zip.
+   Windows will copy out one single file to a
+   temp folder, and nothing will work.
+
+   Everything below must be done from the
+   EXTRACTED folder.
+
+
+STEP 1  -  Double-click:  SETUP.bat
+
+   Runs once. Takes 10-20 minutes.
+
+   If it says "close this window and run SETUP
+   again" - do exactly that. It needs 2 or 3
+   rounds the first time. That is normal, not
+   an error.
+
+   Stop when you see:  SETUP COMPLETE
+
+
+STEP 2  -  Double-click:  DASHBOARD.bat
+
+   Your browser opens with a proper screen.
+   A black window also opens behind it -
+   LEAVE IT OPEN. That is the engine. Closing
+   it stops everything.
+
+   In the browser:
+     1. Click "Choose folder" and pick your
+        lecture folder
+     2. Click Start
+     3. Wait. Come back later if you like.
+
+   That's it. No typing anywhere.
+
+
+------------------------------------------------
+HOW TO ARRANGE YOUR VIDEOS
+
+   For ONE lecture - put its parts in a folder:
+
+       D:\raw\ch12_respiration\
+             part1.mp4
+             part2.mp4
+
+   Pick that folder. Leave the "many lectures"
+   box unticked.
+
+   For MANY lectures at once:
+
+       D:\raw\
+           ch12_respiration\  part1.mp4 part2.mp4
+           ch13_photosynthesis\  part1.mp4
+
+   Pick  D:\raw  and TICK the "many lectures" box.
+
+
+------------------------------------------------
+THE FIRST RUN IS SLOW
+
+   It downloads about 2 GB of AI models and can
+   look frozen for several minutes.
+
+   This happens ONCE. After that it is fast.
+
+   Tip: tick "Fast mode" for your very first
+   lecture. It finishes much quicker and lets
+   you see if you like the results.
+
+
+------------------------------------------------
+WHEN IT FINISHES
+
+   In the Results section, press:
+
+      "Watch what it cut"
+
+   This plays a short clip of ONLY the parts it
+   removed. Watch it. If that looks right, the
+   edit is right. If it cut too much or too
+   little, tell Claude and it will adjust.
+
+   Then "Open full report" shows every single
+   thing it found, with timestamps.
+
+
+------------------------------------------------
+LETTING YOUR TEAM USE ONE COMPUTER
+
+   Instead of installing on every laptop, you can
+   run it on ONE good computer and let everyone
+   else use it from their browser.
+
+   On the good computer:
+
+      Double-click  DASHBOARD_LAN.bat
+
+   It prints a link like:
+
+      http://192.168.1.42:8420/?key=FZJV-QUMY
+
+   Send that WHOLE link to your team. They open
+   it in any browser on the same WiFi. Nothing
+   to install on their laptops.
+
+   The code at the end is a password. Without it
+   nobody can open it.
+
+   Windows will ask about the firewall the first
+   time - click "Allow access", otherwise nobody
+   can connect.
+
+   Note: they pick folders that are on the SHARED
+   computer, not their own laptop. So keep the raw
+   lectures on that computer or a drive it can see.
+
+
+------------------------------------------------
+SETTING UP OTHER REVIEWERS' LAPTOPS
+
+   You do NOT have to repeat the 3 GB download
+   on every laptop.
+
+   Once lecturecut works on ONE laptop, and you
+   have processed at least one lecture on it:
+
+      Double-click  MAKE_KIT.bat
+
+   That builds a folder called lecturecut_kit
+   containing everything - the program, the
+   Python packages, ffmpeg, and the AI models.
+
+   Copy that folder (USB or network share) to
+   any other laptop, open it, and run SETUP.bat
+   inside it.
+
+   On that laptop:
+     - no internet needed
+     - no downloading
+     - takes about 2-5 minutes
+
+   The kit is a few GB. Build it once, reuse it
+   for every reviewer.
+
+
+------------------------------------------------
+DOES SETUP RUN EVERY TIME?
+
+   No. SETUP.bat runs ONCE per laptop.
+
+   After that, every day, that laptop only ever
+   needs:   DASHBOARD.bat
+
+
+------------------------------------------------
+IF SOMETHING BREAKS
+
+   In the dashboard, open "Show technical log"
+   and copy the last few lines to Claude.
+
+   Or screenshot whatever you see. That is
+   enough for Claude to fix it.
+
+   Your original videos are NEVER changed or
+   deleted. It only ever writes new files into
+   a "reviewed" folder.

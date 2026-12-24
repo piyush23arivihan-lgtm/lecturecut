@@ -1,0 +1,150 @@
+# lecturecut web: deploying on Vercel
+
+Vercel hosts the website only. The editing pipeline (ffmpeg, Whisper, PANNs, YOLO)
+needs a GPU and runs for many minutes per lecture, so it cannot run inside a Vercel
+function: there is no GPU, functions time out, and request bodies are capped at
+4.5 MB. The work is split into four parts:
+
+```
+ browser ──(multipart, direct)──► R2 / S3 bucket ◄──── GPU worker (python -m lecturecut worker)
+    │                                                        │
+    └──► Next.js on Vercel ◄── polls: claim / progress / done┘
+             │
+             └──► Neon Postgres (lecture rows, status, results)
+```
+
+* Uploads go straight from the browser to the bucket in 64 MB chunks. Vercel only
+  signs the chunk URLs.
+* The worker polls the site for jobs. It needs outbound internet only: no public IP
+  and no open ports, so an office PC with an NVIDIA card is enough.
+* A job whose worker goes silent for 15 minutes is handed out again, up to 3
+  attempts.
+
+## 1. Bucket (Cloudflare R2 recommended)
+
+R2 has no egress fees, which matters because the editors download multi-GB files.
+
+1. Cloudflare dashboard → R2 → **Create bucket**, e.g. `lecturecut`.
+2. R2 → **Manage API tokens** → create a token with *Object Read & Write* on that
+   bucket. Note the Access Key ID, the Secret Access Key, and the S3 endpoint
+   `https://<account-id>.r2.cloudflarestorage.com`.
+3. Bucket → Settings → **CORS policy**. Without `ExposeHeaders: ETag` the browser
+   upload fails.
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://your-app.vercel.app", "http://localhost:3000"],
+       "AllowedMethods": ["PUT", "GET", "HEAD"],
+       "AllowedHeaders": ["*"],
+       "ExposeHeaders": ["ETag"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+4. Optional: add a lifecycle rule to delete `lectures/*/src/` after 30 days, so the
+   raw uploads do not pile up. Outputs live under `lectures/*/out/`.
+
+AWS S3 works the same way. Set `S3_REGION` to the bucket's region and leave
+`S3_ENDPOINT` empty.
+
+## 2. Database (Neon)
+
+Use Vercel project → Storage → **Neon** (it sets `DATABASE_URL` for you), or create a
+project at neon.tech. Then create the table once:
+
+```bash
+cd web
+npm install
+DATABASE_URL="postgres://..." npm run db:schema
+```
+
+On PowerShell: `$env:DATABASE_URL="postgres://..."; npm run db:schema`.
+
+## 3. Sign-in accounts
+
+People sign in with an email and a password stored in the `users` table. Passwords
+are hashed with scrypt, and an account locks for 15 minutes after 5 wrong attempts.
+Run these from `web/`; they read `DATABASE_URL` from `.env.local`:
+
+```bash
+npm run user -- add teacher@company.com Full Name   # prints a one-time password
+npm run user -- reset teacher@company.com           # new password, also unlocks
+npm run user -- disable teacher@company.com         # takes effect at once
+npm run user -- list
+```
+
+Users can change their password on the **Account** page (click your email in the
+header). Everyone who signs in can see every lecture, because the tool is shared
+within the team.
+
+### Optional: Google sign-in (later)
+
+Google Cloud Console → APIs & Services → Credentials → **Create OAuth client ID** →
+Web application.
+
+* Authorised redirect URI: `https://your-app.vercel.app/api/auth/callback/google`
+  (and `http://localhost:3000/api/auth/callback/google` for local dev).
+
+Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ALLOWED_EMAIL_DOMAINS`. The
+"Continue with Google" button then appears on the login page. Password accounts
+keep working.
+
+## 4. Vercel project
+
+1. Push this repo to GitHub, then Vercel → **Add New Project** → import it.
+2. **Root Directory: `web`**. The framework is detected as Next.js.
+3. Environment variables: everything in [.env.example](.env.example). Generate the
+   two secrets with:
+   * `openssl rand -base64 32` → `NEXTAUTH_SECRET`
+   * `openssl rand -hex 32` → `WORKER_TOKEN`
+4. Deploy. Then put the real domain into the Google OAuth client and the bucket CORS.
+
+Without GitHub: `npm i -g vercel`, then `cd web`, `vercel link`, `vercel env add …`,
+then `vercel --prod`.
+
+## 5. GPU worker
+
+On the GPU machine, with the lecturecut Python environment from the main README:
+
+```powershell
+pip install -r requirements.txt          # adds boto3 + requests
+$env:LECTURECUT_APP_URL      = "https://your-app.vercel.app"
+$env:LECTURECUT_WORKER_TOKEN = "<same as WORKER_TOKEN>"
+$env:S3_BUCKET               = "lecturecut"
+$env:S3_REGION               = "auto"
+$env:S3_ENDPOINT             = "https://<account-id>.r2.cloudflarestorage.com"
+$env:S3_ACCESS_KEY_ID        = "..."
+$env:S3_SECRET_ACCESS_KEY    = "..."
+$env:LECTURECUT_WORK_DIR     = "D:\lecturecut_jobs"   # needs ~3x the raw size free
+python -m lecturecut worker -c config.yaml
+```
+
+* The worker picks up one lecture at a time. To process lectures in parallel, run
+  more workers, on more machines or on more GPUs.
+* `config.yaml` on the worker sets the defaults. Settings chosen in the upload form
+  (pause length, dB, budget, model, retakes, fillers) override them per lecture.
+* `--once` processes whatever is queued and exits. This is useful in a scheduled
+  task.
+* Keep the worker running as a service: NSSM or Task Scheduler on Windows, systemd
+  on Linux.
+
+## Local development
+
+```bash
+cd web
+cp .env.example .env.local   # fill it in
+npm install
+npm run dev                  # http://localhost:3000
+```
+
+Point a local worker at `LECTURECUT_APP_URL=http://localhost:3000`.
+
+## What each part stores
+
+| Where | What |
+|---|---|
+| Bucket `lectures/<id>/src/` | raw parts as uploaded |
+| Bucket `lectures/<id>/out/` | edited mp4, 720p browser preview, plan.json, report, EDL, CSV, SRT |
+| Postgres `lectures` | name, owner, status, progress, summary, output keys |
+| Worker disk | only while a job runs (deleted after upload unless `LECTURECUT_KEEP_WORK=1`) |
