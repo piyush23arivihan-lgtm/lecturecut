@@ -1,4 +1,4 @@
-"""lecturecut - automated first-pass review for raw lecture footage."""
+"""lecturecut - automated first-pass review for raw lecture footage.."""
 __version__ = "1.2.0"
 
 # Must happen before torch / faster-whisper / ultralytics are imported anywhere,
