@@ -1,6 +1,6 @@
 import { withAuth } from "next-auth/middleware";
 
-// Every page and API route needs a signed-in user, except login, the auth
+// Next.js 16 "proxy" (formerly middleware). Every page and API route needs a signed-in user, except login, the auth
 // endpoints themselves, and the worker routes (those use WORKER_TOKEN).
 export default withAuth({ pages: { signIn: "/login" } });
 

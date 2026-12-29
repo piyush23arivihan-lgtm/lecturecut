@@ -51,8 +51,8 @@ echo.
 
 echo  [1/4] Checking Python...
 set "PY="
-py -3 --version >nul 2>nul
-if not errorlevel 1 set "PY=py -3"
+py -3.14 --version >nul 2>nul
+if not errorlevel 1 set "PY=py -3.14"
 if not defined PY goto trypython
 goto havepython
 
@@ -70,7 +70,7 @@ echo.
 echo        Python is not installed. Installing it now...
 echo        (this part does need internet, just once)
 echo.
-winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
+winget install -e --id Python.Python.3.14 --accept-source-agreements --accept-package-agreements
 echo.
 echo  ================================================
 echo    Python is installed.
@@ -124,7 +124,7 @@ if defined OFFLINE goto offlineinstall
 ".venv\Scripts\python.exe" -m pip install --upgrade pip wheel --quiet
 if errorlevel 1 goto failed
 echo        Installing PyTorch with GPU support (this is the big one)...
-".venv\Scripts\python.exe" -m pip install torch --index-url https://download.pytorch.org/whl/cu121
+".venv\Scripts\python.exe" -m pip install torch --index-url https://download.pytorch.org/whl/cu132
 if not errorlevel 1 goto torchok
 echo        GPU build failed. Installing the CPU build instead...
 ".venv\Scripts\python.exe" -m pip install torch

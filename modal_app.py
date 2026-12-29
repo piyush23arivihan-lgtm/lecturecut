@@ -58,12 +58,37 @@ def _bake_models() -> None:
         Path("yolov8n.pt").replace(YOLO_FILE)
 
 
+# Versions: latest stable everywhere, checked 2026-12-29.
+#   Python 3.14   newest version every dependency has wheels for
+#                 (onnxruntime, needed by faster-whisper, has no 3.15 build yet)
+#   PyTorch       latest stable from its CUDA 13.2 index (the only CUDA build of 2.16)
+#   ctranslate2   (Whisper engine) still links CUDA 12 cuBLAS + cuDNN 9, so those
+#                 come as pip packages beside torch's CUDA 13; the driver runs both
+#   FFmpeg 9.1    static build with NVENC compiled in
+PYTHON = "3.14"
+TORCH_INDEX = "https://download.pytorch.org/whl/cu132"
+FFMPEG_URL = ("https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"
+              "ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz")
+
 gpu_image = (
-    modal.Image.from_registry("nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04", add_python="3.11")
+    modal.Image.debian_slim(python_version=PYTHON)
     .env({"DEBIAN_FRONTEND": "noninteractive", "NVIDIA_DRIVER_CAPABILITIES": "compute,utility,video"})
-    .apt_install("ffmpeg", "wget", "libsndfile1", "libgl1", "libglib2.0-0")
-    .pip_install("torch", index_url="https://download.pytorch.org/whl/cu124")
+    .apt_install("wget", "xz-utils", "libsndfile1", "libgl1", "libglib2.0-0")
+    .run_commands(
+        f"wget -q {FFMPEG_URL} -O /tmp/ffmpeg.tar.xz",
+        "tar -xJf /tmp/ffmpeg.tar.xz -C /opt && rm /tmp/ffmpeg.tar.xz",
+        "ln -sf /opt/ffmpeg-*/bin/ffmpeg /usr/local/bin/ffmpeg",
+        "ln -sf /opt/ffmpeg-*/bin/ffprobe /usr/local/bin/ffprobe",
+        "ffmpeg -hide_banner -version | head -1",
+    )
+    .pip_install("torch", "torchvision", index_url=TORCH_INDEX)
     .pip_install_from_requirements(str(HERE / "requirements.txt"))
+    .pip_install("nvidia-cublas-cu12", "nvidia-cudnn-cu12")
+    .run_commands(
+        # make the pip-installed CUDA libraries visible to ctranslate2
+        "python -c \"import glob,site; print(chr(10).join(sorted(glob.glob(site.getsitepackages()[0]"
+        " + '/nvidia/**/lib', recursive=True))))\" > /etc/ld.so.conf.d/nvidia-pip.conf && ldconfig",
+    )
     .env({"LECTURECUT_MODELS": "/models", "LECTURECUT_WORK_DIR": "/tmp/lecturecut_jobs",
           "PYTHONPATH": APP_DIR})
     .add_local_dir(str(HERE / "lecturecut"), f"{APP_DIR}/lecturecut", copy=True, ignore=_ignore)
@@ -73,7 +98,7 @@ gpu_image = (
     .run_function(_bake_models)
 )
 
-light_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]", "requests")
+light_image = modal.Image.debian_slim(python_version=PYTHON).pip_install("fastapi[standard]", "requests")
 
 
 @app.function(
@@ -118,7 +143,7 @@ def sweep() -> None:
     print(f"waiting={waiting} started={min(waiting, MAX_PARALLEL)}")
 
 
-@app.function(image=gpu_image, gpu="L4", timeout=600)
+@app.function(image=gpu_image, gpu="L4", timeout=900)
 def check_gpu() -> str:
     """modal run modal_app.py::check_gpu  -  answers: GPU visible? NVENC usable?"""
     import subprocess
@@ -135,7 +160,23 @@ def check_gpu() -> str:
               "-c:v h264_nvenc -f null - && echo NVENC_OK")
     lines.append("NVENC encode test: " + ("WORKS" if "NVENC_OK" in test else "FAILED -> renders will use libx264 (CPU)\n" + test[-400:]))
     import ctranslate2
-    lines.append(f"Whisper (ctranslate2) CUDA devices: {ctranslate2.get_cuda_device_count()}")
+    lines.append(f"Whisper engine (ctranslate2 {ctranslate2.__version__}) CUDA devices: "
+                 f"{ctranslate2.get_cuda_device_count()}")
+    try:                                   # really load cuBLAS/cuDNN, not just count GPUs
+        import numpy as np
+        from faster_whisper import WhisperModel
+        from lecturecut.paths import WHISPER_DIR
+        m = WhisperModel("large-v3", device="cuda", compute_type="float16", download_root=str(WHISPER_DIR))
+        list(m.transcribe(np.zeros(16000, dtype=np.float32))[0])
+        lines.append("Whisper large-v3 on GPU: WORKS")
+    except Exception as exc:
+        lines.append(f"Whisper large-v3 on GPU: FAILED - {exc}")
+    try:
+        from lecturecut.events import _load_model
+        _load_model("cuda")
+        lines.append("PANNs on GPU: WORKS")
+    except Exception as exc:
+        lines.append(f"PANNs on GPU: FAILED - {exc}")
     report = "\n".join(lines)
     print(report)
     return report

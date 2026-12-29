@@ -95,7 +95,7 @@ two-hour scrub into a checklist. The judgement stays yours.
 
 ## Install
 
-Needs **ffmpeg** on PATH and **Python 3.9+**. An NVIDIA GPU is strongly
+Needs **ffmpeg** on PATH and **Python 3.12–3.14** (3.15 lacks onnxruntime wheels). An NVIDIA GPU is strongly
 recommended — on GPU a 2-hour lecture takes roughly 8–15 minutes end to end; on
 CPU, hours.
 

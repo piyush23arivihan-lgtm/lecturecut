@@ -8,8 +8,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip wheel
 
-# CUDA 12.1 build of torch - change cu121 if your driver needs another.
-pip install torch --index-url https://download.pytorch.org/whl/cu121
+# CUDA 13.2 build of torch (latest stable). Needs a recent NVIDIA driver.
+pip install torch --index-url https://download.pytorch.org/whl/cu132
 pip install -r requirements.txt
 
 echo
