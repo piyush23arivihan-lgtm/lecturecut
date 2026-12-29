@@ -1,0 +1,60 @@
+name: Chemistry
+exam: NEET
+whisper_prompt: >-
+  Yeh ek NEET Chemistry lecture hai. Topics: mole concept, molarity, molality,
+  atomic structure, periodic table, chemical bonding, hybridisation, VSEPR,
+  thermodynamics, enthalpy, entropy, equilibrium, pH, buffer, redox,
+  electrochemistry, chemical kinetics, coordination compounds, hydrocarbon,
+  alkane, alkene, alkyne, SN1, SN2, electrophile, nucleophile, aldehyde,
+  ketone, carboxylic acid, amine, biomolecules. Toh chaliye, aaj hum padhenge.
+claim_units:
+  - mol
+  - moles?
+  - molar
+  - molal
+  - m
+  - g/mol
+  - grams?
+  - g
+  - kj
+  - kj/mol
+  - kcal
+  - atm
+  - bar
+  - ph
+  - kelvin
+  - k
+  - litres?
+  - liters?
+  - l
+  - ml
+  - amu
+  - u
+  - electrons?
+  - protons?
+  - neutrons?
+  - bonds?
+  - degrees?
+  - "%"
+confusable:
+  - [oxidation, reduction]
+  - [anode, cathode]
+  - [endothermic, exothermic]
+  - [molarity, molality]
+  - [isomer, isotope]
+  - [isotope, isobar]
+  - [ionic, covalent]
+  - [sn1, sn2]
+  - [electrophile, nucleophile]
+  - [alkane, alkene]
+  - [alkene, alkyne]
+  - [aldehyde, ketone]
+  - [cis, trans]
+  - [enthalpy, entropy]
+  - [acidic, basic]
+  - [sigma bond, pi bond]
+  - [oxidising agent, reducing agent]
+  - [primary, secondary]
+config:
+  silence:
+    threshold: 5.0

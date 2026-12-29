@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentEmail } from "@/lib/auth";
 import { getLecture, q } from "@/lib/db";
+import { wakeWorker } from "@/lib/modal";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -20,6 +21,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const { action } = (await req.json().catch(() => ({}))) as { action?: string };
   if (action === "start" && l.status === "uploading" && l.owner_email === email) {
     await q("update lectures set status = 'queued', updated_at = now() where id = $1 and status = 'uploading'", [l.id]);
+    await wakeWorker();
     return NextResponse.json({ ok: true });
   }
   if (action === "retry" && l.status === "failed") {
@@ -27,6 +29,7 @@ export async function POST(req: Request, { params }: Ctx) {
       "update lectures set status = 'queued', error = null, progress = null, worker = null, updated_at = now() where id = $1 and status = 'failed'",
       [l.id],
     );
+    await wakeWorker();
     return NextResponse.json({ ok: true });
   }
   return NextResponse.json({ error: `cannot ${action} a lecture that is ${l.status}` }, { status: 409 });

@@ -1,5 +1,6 @@
 # lecturecut configuration. Every key is optional - anything you leave out
 # falls back to the built-in default. Pass with:  lecturecut -c config.yaml
+# Subject-specific settings live in subjects/*.yaml (--subject physics).
 
 encoder: h264_nvenc      # h264_nvenc | hevc_nvenc | libx264
 cq: 21                   # lower = better quality, bigger file (18-24 sensible)
@@ -31,6 +32,7 @@ transcribe:
 
 words:
   profanity_list: wordlists/inappropriate_hinglish.txt
+  review_list: wordlists/review_words.txt   # flagged, never cut
   filler_list: wordlists/fillers.txt
   filler_action: review  # review | cut. "cut" removes every filler - it makes
                          # lectures choppy, so start with review.
@@ -58,6 +60,10 @@ vision:                  # presenter leaves frame
                          # assume slide-only recording and skip this detector
   require_silence: true  # only cut absences that overlap silence - a presenter
                          # talking off to the side is still teaching
+  board_protect: true    # a pause where the board/screen keeps changing (silent
+                         # derivation, writing a reaction) is flagged, not cut
+  activity_threshold: 0.01  # share of pixels that changed between two frames
+  activity_min_frac: 0.3    # share of the pause's frames that must be "busy"
 
 plan:
   snap_radius: 0.35      # how far a cut may move to land in silence

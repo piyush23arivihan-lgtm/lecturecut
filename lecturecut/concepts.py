@@ -1,6 +1,6 @@
 """Conceptual-review sheet for the SME.
 
-This does NOT verify biology. Fact-checking a lecture needs a domain expert or
+This does NOT verify the subject. Fact-checking a lecture needs a domain expert or
 a model call with the syllabus in context, and silently "correcting" content is
 the last thing you want in exam prep. What it does is cut your review time: it
 pulls out the statements most worth checking - numbers, definitions, absolutes -
@@ -70,9 +70,24 @@ def _topics(segments: list[Segment], window: float = 300.0) -> list[tuple[float,
     return out
 
 
-def build_sheet(segments: list[Segment], path: Path, *, title: str, topic_window: float = 300.0) -> Path:
+def _patterns(units: list[str] | None) -> list[tuple[str, re.Pattern]]:
+    """CLAIM_PATTERNS, with the "number + unit" pattern rebuilt from the
+    subject's own units when a profile supplies them."""
+    if not units:
+        return CLAIM_PATTERNS
+    alt = "|".join(sorted(units, key=len, reverse=True))
+    number = re.compile(rf"(?<![\w.])\d+(\.\d+)?\s?(%|percent|{alt})(?![A-Za-z])", re.I)
+    return [("number", number)] + [(k, p) for k, p in CLAIM_PATTERNS if k != "number"]
+
+
+def build_sheet(segments: list[Segment], path: Path, *, title: str, topic_window: float = 300.0,
+                units: list[str] | None = None,
+                confusable: list[tuple[str, str]] | None = None,
+                exam: str = "NEET", subject: str | None = None) -> Path:
+    patterns = _patterns(units)
+    pairs_list = list(confusable) if confusable else CONFUSABLE
     lines = [
-        f"# Conceptual review — {title}", "",
+        f"# Conceptual review — {title}" + (f" ({subject})" if subject else ""), "",
         "> Generated to speed up review, **not** to replace it. Nothing here has been",
         "> fact-checked; these are the statements most worth your eyes. Tick as you go.",
         "",
@@ -86,7 +101,7 @@ def build_sheet(segments: list[Segment], path: Path, *, title: str, topic_window
     seen: set[tuple[str, int]] = set()
     rows = 0
     for s in segments:
-        for kind, pat in CLAIM_PATTERNS:
+        for kind, pat in patterns:
             if pat.search(s.text):
                 key = (kind, int(s.start))
                 if key in seen:
@@ -100,11 +115,13 @@ def build_sheet(segments: list[Segment], path: Path, *, title: str, topic_window
 
     lines += ["", "## Easily-confused term pairs in close proximity", ""]
     pairs = 0
-    for a_term, b_term in CONFUSABLE:
-        hits = [s for s in segments if a_term in s.text.lower() or b_term in s.text.lower()]
+    for a_term, b_term in pairs_list:
+        ra = re.compile(rf"(?<![a-z0-9]){re.escape(a_term.lower())}(?![a-z0-9])")
+        rb = re.compile(rf"(?<![a-z0-9]){re.escape(b_term.lower())}(?![a-z0-9])")
+        hits = [s for s in segments if ra.search(s.text.lower()) or rb.search(s.text.lower())]
         for i, s in enumerate(hits):
             near = [o for o in hits[i + 1:] if o.start - s.end < 60]
-            if near and (a_term in s.text.lower()) != (a_term in near[0].text.lower()):
+            if near and bool(ra.search(s.text.lower())) != bool(ra.search(near[0].text.lower())):
                 lines.append(
                     f"- [ ] **{hhmmss(s.start, millis=False)}** — *{a_term}* / *{b_term}* "
                     f"both used within a minute; confirm each is the right one."
@@ -116,7 +133,7 @@ def build_sheet(segments: list[Segment], path: Path, *, title: str, topic_window
 
     lines += [
         "", "## Reviewer sign-off", "",
-        "- [ ] Concepts accurate for the NEET syllabus",
+        f"- [ ] Concepts accurate for the {exam} syllabus",
         "- [ ] No factual slips in numbers, ratios or definitions",
         "- [ ] Terminology consistent with NCERT",
         "- [ ] Diagrams/board work match what is being said",

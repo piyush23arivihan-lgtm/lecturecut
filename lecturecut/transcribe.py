@@ -12,7 +12,8 @@ from pathlib import Path
 
 log = logging.getLogger("lecturecut.transcribe")
 
-# Nudges Whisper toward code-switched Hinglish with NEET-Biology vocabulary,
+# Default vocabulary hint when no subject profile is given (subjects/*.yaml
+# carry their own). Nudges Whisper toward code-switched Hinglish with NEET-Biology vocabulary,
 # which markedly improves term spelling (e.g. "glycolysis", "nephron").
 HINGLISH_PROMPT = (
     "Yeh ek NEET Biology lecture hai. Topics: cell, mitochondria, photosynthesis, "

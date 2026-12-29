@@ -185,10 +185,11 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
         if not (skip("transcribe") and tr_path.exists()):
             tc = cfg["transcribe"]
             try:
+                prompt = (cfg.get("subject_profile") or {}).get("whisper_prompt") or transcribe.HINGLISH_PROMPT
                 segs = transcribe.transcribe(
                     wav, model_size=tc["model"], device=cfg["device"],
                     compute_type=tc["compute_type"], language=tc["language"],
-                    beam_size=tc["beam_size"], vad=tc["vad"],
+                    beam_size=tc["beam_size"], vad=tc["vad"], initial_prompt=prompt,
                 )
                 transcribe.save(segs, tr_path)
             except RuntimeError as exc:
@@ -207,8 +208,10 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
                                        else root / wc["profanity_list"])
             fill = words.load_wordlist(Path(wc["filler_list"]) if Path(wc["filler_list"]).is_absolute()
                                        else root / wc["filler_list"])
+            rl = wc.get("review_list")
+            rev = words.load_wordlist(Path(rl) if Path(rl).is_absolute() else root / rl) if rl else []
             wdets = words.find_words(
-                segments, profanity=prof, fillers=fill, pad=wc["pad"],
+                segments, profanity=prof, fillers=fill, review_words=rev, pad=wc["pad"],
                 filler_action=wc["filler_action"], min_word_prob=wc["min_word_prob"],
             )
             _save_dets(wd_path, wdets)
@@ -225,22 +228,30 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
 
     # ---- vision -------------------------------------------------------
     vi_path = _dets_path(job, "vision")
+    act_path = job.work / "activity.json"
     if cfg["vision"]["enabled"]:
-        if not (skip("vision") and vi_path.exists()):
-            vc = cfg["vision"]
+        vc = cfg["vision"]
+        if not (skip("vision") and vi_path.exists() and act_path.exists()):
+            activity: list[tuple[float, float]] = []
             try:
                 vdets = vision.detect_offscreen(
                     merged, fps=vc["fps"], device=cfg["device"], conf=vc["conf"],
                     min_gap=vc["min_gap"], pad=vc["pad"],
                     presence_floor=vc["presence_floor"],
                     silences=sils, require_silence=vc["require_silence"],
+                    activity=activity,
                 )
             except RuntimeError as exc:
                 log.warning("[%s] vision skipped: %s", job.name, exc)
                 vdets = []
             _save_dets(vi_path, vdets)
+            act_path.write_text(json.dumps([[round(t, 2), round(x, 4)] for t, x in activity]), encoding="utf-8")
             mark("vision")
         detections += _load_dets(vi_path)
+        if vc.get("board_protect", True):
+            activity = [tuple(x) for x in json.loads(act_path.read_text(encoding="utf-8"))]
+            vision.board_work_review(detections, activity, threshold=vc.get("activity_threshold", 0.01),
+                                     min_frac=vc.get("activity_min_frac", 0.3))
 
     # ---- plan ----------------------------------------------------------
     pc = cfg["plan"]
@@ -301,8 +312,11 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
     if segments and rc["srt"]:
         transcribe.write_srt(segments, base.with_name(f"{job.name}.srt"))
     if segments and rc["concept_sheet"]:
+        prof = cfg.get("subject_profile") or {}
         concepts.build_sheet(segments, base.with_name(f"{job.name}_concept_review.md"),
-                             title=job.name, topic_window=rc["topic_window"])
+                             title=job.name, topic_window=rc["topic_window"],
+                             units=prof.get("claim_units"), confusable=prof.get("confusable"),
+                             exam=prof.get("exam", "NEET"), subject=prof.get("name"))
     mark("report")
 
     # ---- render ----------------------------------------------------------
@@ -318,6 +332,7 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
 
     summary = cut_plan.summary()
     summary["name"] = job.name
+    summary["subject"] = (cfg.get("subject_profile") or {}).get("id")
     summary["over_budget"] = over_budget
     summary["outputs"] = {
         "report": f"{job.name}_report.html",

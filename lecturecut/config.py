@@ -33,6 +33,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "words": {
         "profanity_list": "wordlists/inappropriate_hinglish.txt",
+        "review_list": "wordlists/review_words.txt",
         "filler_list": "wordlists/fillers.txt",
         "filler_action": "review",
         "min_word_prob": 0.45,
@@ -54,6 +55,9 @@ DEFAULTS: dict[str, Any] = {
         "pad": 0.5,
         "presence_floor": 0.25,
         "require_silence": True,
+        "board_protect": True,     # silent but board/screen changing -> review, not cut
+        "activity_threshold": 0.01,  # share of pixels changed between frames
+        "activity_min_frac": 0.3,    # share of the pause's frames that must be busy
     },
     "plan": {
         "snap_radius": 0.35,

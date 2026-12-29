@@ -20,8 +20,6 @@ harami
 haramkhor
 kamina
 kamine
-kutta
-kutte
 kutiya
 saala
 saale
@@ -29,7 +27,6 @@ randi
 lavda
 lauda
 lund
-chod
 chodu
 jhatu
 tatti
@@ -49,10 +46,6 @@ tatti
 bastard
 asshole
 arsehole
-dick
-damn
-crap
-bloody
 /^wtf$/
 /^stfu$/
 
@@ -65,12 +58,9 @@ bloody
 # bewakoof
 # bewkoof
 
-# --- Recording-process chatter that must never reach students ---
-/^cut+$/
-retake
-/\bek baar aur\b/
-/\bphir se lete hain\b/
-/\bcamera band\b/
-/\brecording chal rahi\b/
-/\bmic check\b/
-/\bsound aa raha hai\b/
+# Recording chatter ("cut", "retake", "ek baar aur") and words that are also
+# ordinary teaching vocabulary live in review_words.txt: they are flagged for a
+# person to check, never cut automatically.
+#
+# Deliberately NOT listed: "chod". After spelling folding "chhod do" (leave it)
+# becomes "chod do", which is said in almost every lecture.

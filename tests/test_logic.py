@@ -184,5 +184,85 @@ check("concept sheet claims", "chromosomes" in md and "- [ ]" in md)
 check("concept sheet confusables", "mitosis" in md.lower() and "meiosis" in md.lower())
 check("concept sheet topic map", "Topic map" in md)
 
+print("\n[wordlists: phrases, review words, false positives]")
+from lecturecut.words import load_wordlist
+ROOT = Path(__file__).resolve().parent.parent
+prof_real = load_wordlist(ROOT / "wordlists" / "inappropriate_hinglish.txt")
+rev_real = load_wordlist(ROOT / "wordlists" / "review_words.txt")
+teach = [seg(0, "isko chhod do aur restriction enzyme DNA ko cut karta hai"),
+         seg(10, "ek baar aur dekhte hain"), seg(20, "yeh bakwas hai")]
+wd = find_words(teach, profanity=prof_real, fillers=[], review_words=rev_real)
+cut_words = [d.label for d in wd if d.action == "cut"]
+check("'chhod do' is not profanity", not any("chod" in x for x in cut_words), cut_words)
+check("teaching 'cut' is never cut", all("cut" not in x for x in cut_words), cut_words)
+check("'cut' is flagged for review", any(d.kind == "review_word" and "cut" in d.label for d in wd))
+check("phrase 'ek baar aur' matches 3 words",
+      any(d.kind == "review_word" and d.label == "ek baar aur" and d.end - d.start > 0.8 for d in wd),
+      [(d.label, round(d.end - d.start, 2)) for d in wd])
+check("real profanity still cut", any(d.action == "cut" and "bakwas" in d.label for d in wd))
+
+print("\n[subjects]")
+from lecturecut import subjects
+from lecturecut.config import load_config
+have = subjects.available()
+check("three subjects ship", {"biology", "physics", "chemistry"} <= set(have), have)
+phy = subjects.apply(load_config(None), "physics")
+check("physics waits longer before cutting a pause", phy["silence"]["threshold"] >= 4.0)
+check("profile attached", phy["subject_profile"]["name"] == "Physics" and phy["subject_profile"]["whisper_prompt"])
+check("no subject leaves config alone", "subject_profile" not in subjects.apply(load_config(None), None))
+try:
+    subjects.load("../etc/passwd"); bad = False
+except ValueError:
+    bad = True
+check("rejects unknown / unsafe subject id", bad)
+from lecturecut.worker import job_config
+jc = job_config(load_config(None), {"subject": "chemistry", "pause": 3.0})
+check("worker: form setting beats subject default", jc["silence"]["threshold"] == 3.0)
+check("worker: subject applied", jc["subject_profile"]["id"] == "chemistry")
+chem = subjects.load("chemistry")
+concepts.build_sheet(
+    [Segment(0, 5, "iska molar mass 98 g/mol hota hai", []),
+     Segment(10, 15, "yeh decision lena hai, react karta hai", []),
+     Segment(30, 35, "anode pe oxidation hota hai", []),
+     Segment(50, 55, "cathode pe reduction", [])],
+    out / "chem.md", title="Chem", units=chem["claim_units"], confusable=chem["confusable"],
+    exam=chem["exam"], subject=chem["name"])
+cm = (out / "chem.md").read_text(encoding="utf-8")
+check("chemistry unit claim found", "98 g/mol" in cm)
+check("confusable needs whole words ('decision' is not 'cis')", "*cis*" not in cm)
+check("chemistry confusable found", "*anode*" in cm)
+
+print("\n[board-work protection]")
+from lecturecut.vision import board_work_review
+pause = Detection(10, 20, "silence", label="10.0s pause")
+idle = Detection(40, 50, "silence", label="10.0s pause")
+act = [(t, 0.05 if 10 <= t <= 20 else 0.001) for t in range(0, 60)]
+n = board_work_review([pause, idle], act)
+check("writing on board -> review", pause.action == "review" and "board" in pause.label)
+check("idle pause still cut", idle.action == "cut")
+check("counts downgrades", n == 1)
+
+print("\n[accuracy evaluation]")
+from lecturecut import evaluate as ev
+plan_j = {"summary": {"total_seconds": 100.0},
+          "cuts": [{"start": 10, "end": 20}, {"start": 50, "end": 55}],
+          "detections": [{"kind": "silence", "start": 10, "end": 20, "action": "cut"},
+                         {"kind": "cough", "start": 50, "end": 55, "action": "cut"}]}
+truth = [(10.2, 19.8), (70, 80)]
+r = ev.compare(plan_j, truth, tolerance=0.5)
+check("precision by seconds", abs(r["precision"] - 10 / 15) < 0.01, r["precision"])
+check("recall by seconds", abs(r["recall"] - 9.6 / 19.6) < 0.01, r["recall"])
+check("false cut listed", len(r["false_cuts"]) == 1 and r["false_cuts"][0][0] == 50)
+check("miss listed", len(r["misses"]) == 1 and r["misses"][0][0] == 70)
+check("per-detector agreement", r["kinds"]["silence"]["precision"] == 1.0 and r["kinds"]["cough"]["precision"] == 0.0)
+check("parse times", ev.parse_time("01:02:03.5") == 3723.5 and ev.parse_time("00:00:01:12", 25) == 1.48
+      and ev.parse_time("75") == 75.0)
+edl = out / "t2.edl"
+edl.write_text("TITLE: x\n001  AX       V     C        00:00:00:00 00:00:10:00 01:00:00:00 01:00:10:00\n"
+               "002  AX       V     C        00:00:20:00 00:01:40:00 01:00:10:00 01:01:30:00\n")
+check("edl keeps -> cuts", ev.read_truth_edl(edl, 100.0) == [(10.0, 20.0)])
+md2 = ev.to_markdown(r, "T")
+check("report has precision and misses", "Precision" in md2 and "missed by lecturecut" in md2)
+
 print("\n" + ("ALL PASS" if not FAILS else f"{len(FAILS)} FAILURES: {FAILS}"))
 sys.exit(1 if FAILS else 0)

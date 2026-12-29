@@ -35,5 +35,9 @@ create table if not exists lectures (
   updated_at    timestamptz not null default now()
 );
 
+-- Added later; safe to re-run on an existing database.
+alter table lectures add column if not exists subject text;
+
+create index if not exists lectures_subject_created on lectures (subject, created_at desc);
 create index if not exists lectures_status_created on lectures (status, created_at);
 create index if not exists lectures_owner_created on lectures (owner_email, created_at desc);

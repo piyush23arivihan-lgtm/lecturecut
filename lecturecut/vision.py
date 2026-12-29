@@ -75,7 +75,11 @@ def detect_offscreen(
     presence_floor: float = 0.25,
     silences: list[tuple[float, float]] | None = None,
     require_silence: bool = True,
+    activity: list[tuple[float, float]] | None = None,
 ) -> list[Detection]:
+    """Off-screen spans. If `activity` is a list, it is filled with
+    (time, share of pixels that changed since the previous frame) for every
+    sampled frame, from the same decode pass - see board_work_review()."""
     try:
         from ultralytics import YOLO  # type: ignore
     except ImportError as exc:  # pragma: no cover
@@ -100,7 +104,14 @@ def detect_offscreen(
     size = _target_size(video)
     present: list[tuple[float, bool]] = []
 
+    prev = None
     for ts, frames in _iter_frames(video, fps, size):
+        if activity is not None:
+            for t, f in zip(ts, frames):
+                g = f[..., 1].astype(np.int16)        # green channel: cheap luma
+                if prev is not None:
+                    activity.append((t, float(np.mean(np.abs(g - prev) > 25))))
+                prev = g
         results = model.predict(
             list(frames), conf=conf, classes=[0], device=device,
             verbose=False, imgsz=max(size),
@@ -146,3 +157,36 @@ def detect_offscreen(
     ]
     log.info("%d off-screen spans", len(dets))
     return dets
+
+
+def board_work_review(
+    detections: list[Detection],
+    activity: list[tuple[float, float]],
+    *,
+    threshold: float = 0.01,
+    min_frac: float = 0.3,
+) -> int:
+    """Silent is not the same as idle. In Physics and Chemistry a teacher often
+    writes a derivation or a reaction on the board without speaking. A pause
+    cut whose frames keep changing (at least `min_frac` of sampled frames with
+    more than `threshold` of the picture changed) is downgraded from cut to
+    review, so a person decides. Returns how many were downgraded."""
+    if not activity:
+        return 0
+    times = [t for t, _ in activity]
+    import bisect
+    n = 0
+    for d in detections:
+        if d.action != "cut" or d.kind not in ("silence", "offscreen"):
+            continue
+        lo, hi = bisect.bisect_left(times, d.start), bisect.bisect_right(times, d.end)
+        scores = [activity[i][1] for i in range(lo, hi)]
+        if not scores:
+            continue
+        busy = sum(1 for x in scores if x > threshold) / len(scores)
+        if busy >= min_frac:
+            d.action = "review"
+            d.label = (d.label + " · board/screen changing").strip(" ·")
+            n += 1
+    log.info("board-work protection: %d pause/off-screen cuts turned into review", n)
+    return n

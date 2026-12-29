@@ -66,7 +66,8 @@ A first-pass editor and reviewer for raw lecture footage. Point it at the raw
 parts of a lecture and it merges them, finds the things you currently scrub for
 by hand, and gives you back **both** an auto-cut video **and** a review report.
 
-Built for NEET Biology review: Hinglish-aware, batch-oriented, resumable.
+Built for NEET review in Biology, Chemistry and Physics: Hinglish-aware,
+batch-oriented, resumable. More subjects are one YAML file each (see below).
 
 ## What it detects
 
@@ -98,11 +99,8 @@ Needs **ffmpeg** on PATH and **Python 3.9+**. An NVIDIA GPU is strongly
 recommended — on GPU a 2-hour lecture takes roughly 8–15 minutes end to end; on
 CPU, hours.
 
-**Windows**
-```powershell
-winget install Gyan.FFmpeg
-.\install.ps1
-```
+**Windows** — double-click `SETUP.bat`. It installs Python and ffmpeg if
+missing, then everything else.
 
 **Linux / WSL**
 ```bash
@@ -110,7 +108,7 @@ sudo apt install ffmpeg
 ./install.sh
 ```
 
-Both scripts create a `.venv`, install the CUDA build of PyTorch, and pull the
+Both create a `.venv`, install the CUDA build of PyTorch, and pull the
 rest. First run downloads the models (~1.5 GB for Whisper large-v3, ~320 MB for
 PANNs, ~6 MB for YOLOv8n) and caches them.
 
@@ -214,16 +212,52 @@ can never end up with an edited file that disagrees with its own plan.
 
 ---
 
+## Subjects
+
+```bash
+python -m lecturecut ./raw/ch12 -o ./reviewed --subject physics
+```
+
+Each subject is one file in `subjects/` (`biology`, `chemistry`, `physics`).
+It sets the Whisper vocabulary, the units and confusable pairs on the concept
+sheet, the exam named on the sign-off, and config overrides. Physics and
+Chemistry wait 5 s before cutting a pause (Biology 2.5 s), because teachers
+write derivations and reactions in silence. To add a subject, copy a file,
+edit it, and add its id to `web/lib/subjects.ts`. See `subjects/README.md`.
+
+**Board-work protection** applies to every subject: a pause or off-screen
+stretch where the picture keeps changing (someone writing on the board,
+slides moving) is flagged for review instead of cut.
+
+## Checking accuracy against a human editor
+
+Run a lecture that an editor has already cut by hand, then compare:
+
+```bash
+python -m lecturecut evaluate reviewed/ch12/ch12_plan.json editor_cuts.csv
+```
+
+The editor's cuts can be a CSV of `start,end` ranges on the raw lecture, or
+the `.edl` exported from their finished timeline (one source file;
+`--edl-offset` for a camera start timecode). The tool writes
+`<name>_accuracy.md`: precision (how much of what lecturecut cut, the editor
+also cut), recall (how much of the editor's cuts lecturecut found), agreement
+per detector, and every wrong cut and miss with its timestamp, longest first.
+
 ## Wordlists
 
-`wordlists/inappropriate_hinglish.txt` and `wordlists/fillers.txt` are plain
-text, one entry per line, `#` for comments. A line wrapped in `/slashes/` is a
-regex. Everything else is matched against a folded form, so `bakwaas` also
-catches `bakwas` and `bakvaas`. Devanagari works alongside Roman.
+`wordlists/inappropriate_hinglish.txt` (cut), `wordlists/fillers.txt` (flagged)
+and `wordlists/review_words.txt` (always flagged, never cut) are plain text,
+one entry per line, `#` for comments. A line wrapped in `/slashes/` is a regex
+for one word. A line with spaces is a phrase and matches consecutive words.
+Everything else is matched against a folded form, so `bakwaas` also catches
+`bakwas` and `bakvaas`. Devanagari works alongside Roman.
 
-Both lists ship as a starting point — **tune them to your footage**. The
-profanity list also catches recording-process chatter ("cut", "retake", "ek baar
-aur") that must never reach students.
+The lists ship as a starting point — **tune them to your footage**.
+Recording chatter ("cut", "retake", "ek baar aur") is in the review list, not
+the cut list, because teachers say the same words while teaching
+("restriction enzyme DNA ko cut karta hai"). Real retakes are cut by the
+retake detector, which finds the repeated sentence.
 
 ---
 

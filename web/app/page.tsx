@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { q, type Lecture } from "@/lib/db";
 import { hms } from "@/lib/format";
+import { subjectName } from "@/lib/subjects";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const rows = await q<Lecture>(
-    "select id, name, owner_email, status, progress, summary, error, created_at from lectures order by created_at desc limit 200",
+    "select id, name, subject, owner_email, status, progress, summary, error, created_at from lectures order by created_at desc limit 200",
   );
   return (
     <div className="card">
@@ -19,12 +20,13 @@ export default async function Home() {
       ) : (
         <table>
           <thead>
-            <tr><th>Lecture</th><th>Status</th><th>Length</th><th>Cut</th><th>By</th><th>Added</th></tr>
+            <tr><th>Lecture</th><th>Subject</th><th>Status</th><th>Length</th><th>Cut</th><th>By</th><th>Added</th></tr>
           </thead>
           <tbody>
             {rows.map((l) => (
               <tr key={l.id}>
                 <td><Link href={`/lectures/${l.id}`}>{l.name}</Link></td>
+                <td className="small">{subjectName(l.subject)}</td>
                 <td>
                   <span className={`pill ${l.status}`}>{l.status}</span>
                   {l.status === "running" && l.progress?.label && (

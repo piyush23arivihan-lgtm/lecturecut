@@ -53,21 +53,3 @@ def configure() -> None:
     }
     for k, v in env.items():
         os.environ.setdefault(k, v) if k == "HOME" else os.environ.update({k: v})
-
-
-def describe() -> dict:
-    """What is already downloaded - used by the kit builder and the UI."""
-    def size(p: Path) -> int:
-        if p.is_file():
-            return p.stat().st_size
-        if p.is_dir():
-            return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
-        return 0
-
-    return {
-        "models_dir": str(MODELS),
-        "whisper_mb": round(size(MODELS / "huggingface") / 1e6, 1),
-        "panns_mb": round(size(PANNS_FILE) / 1e6, 1),
-        "yolo_mb": round(size(YOLO_FILE) / 1e6, 1),
-        "total_mb": round(size(MODELS) / 1e6, 1),
-    }

@@ -1,0 +1,72 @@
+name: Physics
+exam: NEET
+whisper_prompt: >-
+  Yeh ek NEET Physics lecture hai. Topics: kinematics, velocity, acceleration,
+  Newton's laws, friction, work, energy, power, torque, angular momentum,
+  gravitation, fluid, thermodynamics, kinetic theory, oscillation, wave,
+  electrostatics, capacitance, current electricity, magnetism,
+  electromagnetic induction, alternating current, ray optics, interference,
+  diffraction, photoelectric effect, semiconductor. Toh chaliye, aaj hum padhenge.
+claim_units:
+  - m/s
+  - km/h
+  - meters?
+  - metres?
+  - newtons?
+  - n
+  - joules?
+  - j
+  - watts?
+  - w
+  - ev
+  - ohms?
+  - "Ω"
+  - hz
+  - hertz
+  - volts?
+  - v
+  - amperes?
+  - amp
+  - a
+  - tesla
+  - kg
+  - g
+  - m
+  - cm
+  - mm
+  - nm
+  - kelvin
+  - k
+  - pascal
+  - pa
+  - coulombs?
+  - c
+  - farads?
+  - henry
+  - degrees?
+  - radians?
+  - seconds?
+  - s
+confusable:
+  - [speed, velocity]
+  - [distance, displacement]
+  - [mass, weight]
+  - [heat, temperature]
+  - [emf, potential difference]
+  - [series, parallel]
+  - [reflection, refraction]
+  - [interference, diffraction]
+  - [fission, fusion]
+  - [isothermal, adiabatic]
+  - [elastic, inelastic]
+  - [conductor, insulator]
+  - [convex, concave]
+  - [real image, virtual image]
+  - [ac, dc]
+  - [kinetic energy, potential energy]
+  - [centripetal, centrifugal]
+  - [n-type, p-type]
+  - [diamagnetic, paramagnetic]
+config:
+  silence:
+    threshold: 5.0

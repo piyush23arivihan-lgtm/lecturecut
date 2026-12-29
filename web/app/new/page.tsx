@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { SUBJECTS } from "@/lib/subjects";
 
 const PART_SIZE = 64 * 1024 * 1024; // must match lib/s3.ts
 const CONCURRENCY = 4;
@@ -52,10 +53,11 @@ async function uploadFile(file: File, key: string, onBytes: (n: number) => void,
 export default function NewLecture() {
   const router = useRouter();
   const [name, setName] = useState("");
+  const [subject, setSubject] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [over, setOver] = useState(false);
   const [adv, setAdv] = useState(false);
-  const [opts, setOpts] = useState({ pause: 2.5, noiseDb: -34, maxRemoved: 35, cutFillers: false, retakes: true, model: "", language: "" });
+  const [opts, setOpts] = useState<{ pause: number | ""; noiseDb: number; maxRemoved: number; cutFillers: boolean; retakes: boolean; model: string; language: string }>({ pause: "", noiseDb: -34, maxRemoved: 35, cutFillers: false, retakes: true, model: "", language: "" });
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState<Progress | null>(null);
   const [err, setErr] = useState("");
@@ -82,15 +84,18 @@ export default function NewLecture() {
     abort.current = new AbortController();
     try {
       const options: Record<string, unknown> = {
-        pause: opts.pause, noiseDb: opts.noiseDb, maxRemoved: opts.maxRemoved,
+        noiseDb: opts.noiseDb, maxRemoved: opts.maxRemoved,
         cutFillers: opts.cutFillers, retakes: opts.retakes,
       };
+      // Left empty, the pause threshold comes from the subject profile
+      // (Physics and Chemistry wait longer, because of silent board work).
+      if (opts.pause !== "") options.pause = opts.pause;
       if (opts.model) options.model = opts.model;
       if (opts.language) options.language = opts.language;
       const r = await fetch("/api/lectures", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, parts: files.map((f) => ({ name: f.name, size: f.size })), options }),
+        body: JSON.stringify({ name, subject, parts: files.map((f) => ({ name: f.name, size: f.size })), options }),
       });
       const created = await r.json();
       if (!r.ok) throw new Error(created.error || "could not create lecture");
@@ -118,6 +123,14 @@ export default function NewLecture() {
       <label className="field" style={{ marginBottom: 14 }}>
         Name
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Hydrocarbon L3 – Mohit sir" disabled={busy} />
+      </label>
+
+      <label className="field" style={{ marginBottom: 14 }}>
+        Subject
+        <select value={subject} onChange={(e) => setSubject(e.target.value)} disabled={busy} required>
+          <option value="">Choose…</option>
+          {SUBJECTS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
       </label>
 
       <div
@@ -157,7 +170,7 @@ export default function NewLecture() {
       {adv && (
         <div className="row" style={{ alignItems: "flex-end", marginBottom: 14 }}>
           <label className="field">Cut pauses longer than (s)
-            <input type="number" step="0.5" min="0.5" max="60" value={opts.pause} onChange={(e) => setOpts({ ...opts, pause: +e.target.value })} />
+            <input type="number" step="0.5" min="0.5" max="60" placeholder="subject default" value={opts.pause} onChange={(e) => setOpts({ ...opts, pause: e.target.value === "" ? "" : +e.target.value })} />
           </label>
           <label className="field">Silence below (dB)
             <input type="number" step="1" min="-70" max="-10" value={opts.noiseDb} onChange={(e) => setOpts({ ...opts, noiseDb: +e.target.value })} />
@@ -186,7 +199,7 @@ export default function NewLecture() {
       )}
       {err && <p className="error">{err}</p>}
       <div className="row">
-        <button disabled={busy || !files.length || !name.trim()} onClick={submit}>{busy ? "Uploading…" : "Upload and process"}</button>
+        <button disabled={busy || !files.length || !name.trim() || !subject} onClick={submit}>{busy ? "Uploading…" : "Upload and process"}</button>
         {busy && <button className="secondary" onClick={() => abort.current?.abort()}>Cancel</button>}
       </div>
     </div>

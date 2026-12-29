@@ -5,6 +5,7 @@ export type Status = "uploading" | "queued" | "running" | "done" | "failed";
 export interface Lecture {
   id: string;
   name: string;
+  subject: string | null;
   owner_email: string;
   status: Status;
   options: Record<string, unknown>;

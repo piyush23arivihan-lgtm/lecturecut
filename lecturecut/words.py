@@ -37,10 +37,12 @@ def normalise(word: str) -> str:
     return w
 
 
-def load_wordlist(path: Path) -> list[tuple[re.Pattern, str]]:
-    """One entry per line. `#` comments. A line wrapped in / / is raw regex;
-    anything else is a literal matched on the folded form."""
-    out: list[tuple[re.Pattern, str]] = []
+def load_wordlist(path: Path) -> list[tuple[re.Pattern | tuple[str, ...], str]]:
+    """One entry per line. `#` comments. A line wrapped in / / is a regex
+    matched against each single word. Anything else is a literal matched on the
+    folded form; a literal with spaces is a phrase, matched against that many
+    consecutive words (so "ek baar aur" really finds the three words)."""
+    out: list[tuple[re.Pattern | tuple[str, ...], str]] = []
     if not path.exists():
         log.warning("wordlist %s not found, skipping", path)
         return out
@@ -50,6 +52,10 @@ def load_wordlist(path: Path) -> list[tuple[re.Pattern, str]]:
             continue
         if len(line) > 2 and line.startswith("/") and line.endswith("/"):
             out.append((re.compile(line[1:-1], re.IGNORECASE), line))
+        elif " " in line:
+            toks = tuple(t for t in (normalise(x) for x in line.split()) if t)
+            if toks:
+                out.append((toks, line))
         else:
             folded = normalise(line)
             if folded:
@@ -66,33 +72,46 @@ def _context(segments: list[Segment], t: float, span: float = 6.0) -> str:
 def find_words(
     segments: list[Segment],
     *,
-    profanity: list[tuple[re.Pattern, str]],
-    fillers: list[tuple[re.Pattern, str]],
+    profanity: list,
+    fillers: list,
+    review_words: list | None = None,
     pad: float = 0.06,
     filler_action: str = "review",
     min_word_prob: float = 0.45,
     merge_gap: float = 0.25,
 ) -> list[Detection]:
     """Profanity defaults to `cut`; fillers default to `review` because cutting
-    every "matlab" and "basically" shreds the pacing of a teaching lecture."""
+    every "matlab" and "basically" shreds the pacing of a teaching lecture.
+    `review_words` are always flagged, never cut: recording chatter ("cut",
+    "ek baar aur") and words that are also ordinary teaching vocabulary
+    ("restriction enzyme DNA ko cut karta hai")."""
     all_words: list[Word] = [w for s in segments for w in s.words]
+    folded_all = [normalise(w.text) for w in all_words]
     dets: list[Detection] = []
 
     for kind, patterns, action in (
         ("profanity", profanity, "cut"),
         ("filler", fillers, filler_action),
+        ("review_word", review_words or [], "review"),
     ):
         if not patterns:
             continue
         rows: list[tuple[float, float, str, float]] = []
-        for w in all_words:
+        for i, w in enumerate(all_words):
             if w.prob < min_word_prob:
                 continue
-            folded = normalise(w.text)
+            folded = folded_all[i]
             if not folded:
                 continue
             for pat, src in patterns:
-                if pat.search(folded) or pat.search(w.text.lower()):
+                if isinstance(pat, tuple):
+                    n = len(pat)
+                    window = all_words[i:i + n]
+                    if (len(window) == n and tuple(folded_all[i:i + n]) == pat
+                            and all(x.prob >= min_word_prob for x in window)):
+                        rows.append((w.start, window[-1].end, src, min(x.prob for x in window)))
+                        break
+                elif pat.search(folded) or pat.search(w.text.lower()):
                     rows.append((w.start, w.end, src, w.prob))
                     break
         # adjacent hits (e.g. a repeated filler) collapse into one detection

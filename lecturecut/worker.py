@@ -70,8 +70,10 @@ def _safe(name: str) -> str:
 
 
 def job_config(base: dict, opts: dict) -> dict:
-    """Per-lecture options chosen in the web form, on top of the worker's config."""
-    cfg = json.loads(json.dumps(base))
+    """Per-lecture options chosen in the web form, on top of the worker's config.
+    The subject profile goes first, so a setting the user chose still wins."""
+    from . import subjects
+    cfg = subjects.apply(json.loads(json.dumps(base)), opts.get("subject") or None)
     if opts.get("pause") is not None:
         cfg["silence"]["threshold"] = float(opts["pause"])
     if opts.get("noiseDb") is not None:

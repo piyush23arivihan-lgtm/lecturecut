@@ -19,10 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 CUDA_INDEX = "https://download.pytorch.org/whl/cu121"
 
 APP_ITEMS = [
-    "lecturecut", "wordlists", "tools",
+    "lecturecut", "wordlists", "subjects", "tools",
     "requirements.txt", "config.yaml", "pyproject.toml",
     "README.md", "START_HERE.txt",
-    "SETUP.bat", "DASHBOARD.bat", "DASHBOARD_LAN.bat", "RUN.bat", "RUN_BATCH.bat",
+    "SETUP.bat", "DASHBOARD.bat", "DASHBOARD_LAN.bat",
     "MAKE_KIT.bat",
     "install.sh", "dashboard.sh",
 ]

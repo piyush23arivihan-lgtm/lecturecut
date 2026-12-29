@@ -103,7 +103,34 @@ keep working.
 Without GitHub: `npm i -g vercel`, then `cd web`, `vercel link`, `vercel env add …`,
 then `vercel --prod`.
 
-## 5. GPU worker
+## 5. GPU worker on Modal (the chosen setup)
+
+`modal_app.py` in the repo root runs the worker on an NVIDIA L4, only while
+there is work. Models are baked into the image at build time.
+
+```bash
+pip install modal
+modal setup                              # browser login, once
+```
+
+Modal dashboard → **Secrets** → create a secret named `lecturecut` with
+`LECTURECUT_APP_URL` (the Vercel URL), `LECTURECUT_WORKER_TOKEN` (same as
+`WORKER_TOKEN`), `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`. Set a spend limit under Settings → Usage.
+
+From the repo root:
+
+```bash
+modal run modal_app.py::check_gpu        # first build: 10-15 min. Shows if NVENC works
+modal deploy modal_app.py                # prints the trigger URL
+```
+
+Put the URL ending in `-trigger.modal.run` into Vercel as `MODAL_TRIGGER_URL`
+and redeploy. Every finished upload then wakes the worker; a sweep every 30
+minutes catches anything missed. At most 5 lectures run at once
+(`MAX_PARALLEL` in `modal_app.py`).
+
+## 5b. GPU worker on your own machine (alternative)
 
 On the GPU machine, with the lecturecut Python environment from the main README:
 

@@ -1,0 +1,46 @@
+name: Biology
+exam: NEET
+whisper_prompt: >-
+  Yeh ek NEET Biology lecture hai. Topics: cell, mitochondria, photosynthesis,
+  glycolysis, Krebs cycle, DNA replication, transcription, translation, mitosis,
+  meiosis, nephron, neuron, hormone, enzyme, restriction enzyme, plasmid,
+  genetics, ecology, taxonomy. Toh chaliye, aaj hum padhenge.
+claim_units:
+  - atp
+  - molecules?
+  - chromosomes?
+  - pairs?
+  - carbons?
+  - kcal
+  - mm
+  - cm
+  - ml
+  - litres?
+  - liters?
+  - days?
+  - chambers?
+  - bones?
+confusable:
+  - [mitosis, meiosis]
+  - [glycolysis, gluconeogenesis]
+  - [transcription, translation]
+  - [mitochondria, chloroplast]
+  - [afferent, efferent]
+  - [aorta, vena cava]
+  - [systole, diastole]
+  - [xylem, phloem]
+  - [dominant, recessive]
+  - [genotype, phenotype]
+  - [prokaryote, eukaryote]
+  - [anabolism, catabolism]
+  - [endocytosis, exocytosis]
+  - [inspiration, expiration]
+  - [oxidation, reduction]
+  - [nucleotide, nucleoside]
+  - [antigen, antibody]
+  - [insulin, glucagon]
+  - [gymnosperm, angiosperm]
+  - [monocot, dicot]
+config:
+  silence:
+    threshold: 2.5

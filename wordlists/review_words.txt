@@ -1,0 +1,30 @@
+# Words and phrases that are FLAGGED for review, never cut automatically.
+# Same format as the other lists. A line with spaces is a phrase and matches
+# that many consecutive words.
+#
+# Why not cut these? Each one is also something a teacher says while teaching:
+#   "restriction enzyme DNA ko cut karta hai", "cut-off frequency",
+#   "ek baar aur dekhte hain", "phir se likhte hain".
+# Real retakes are already cut by the retake detector, which looks for the
+# repeated sentence, not for these words.
+
+# --- Recording-process chatter ---
+/^cut+$/
+retake
+ek baar aur
+ek bar aur
+phir se lete hain
+fir se lete hain
+camera band
+camera on
+mic check
+recording chal rahi
+sound aa raha hai
+
+# --- Ambiguous: rude in one sentence, ordinary in another ---
+kutta
+kutte
+bloody
+damn
+crap
+dick

@@ -22,11 +22,12 @@ KIND_LABEL = {
     "profanity": "Inappropriate word",
     "offscreen": "Off screen",
     "retake": "Retake (said again)",
+    "review_word": "Word to check",
 }
 KIND_COLOR = {
     "silence": "#6b7fd7", "sneeze": "#d77a6b", "cough": "#d7a76b",
     "drink": "#6bb0d7", "filler": "#9a9aa8", "profanity": "#c9545f",
-    "offscreen": "#7bb87b", "retake": "#b07bd7",
+    "offscreen": "#7bb87b", "retake": "#b07bd7", "review_word": "#c9a03c",
 }
 
 

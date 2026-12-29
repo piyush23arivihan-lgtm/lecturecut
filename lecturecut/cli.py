@@ -101,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--out", default="./reviewed", help="output directory (default: ./reviewed)")
     p.add_argument("--name", help="lecture name; defaults to the file/folder name")
     p.add_argument("-c", "--config", help="YAML config overriding defaults")
+    p.add_argument("--subject", help="subject profile from subjects/, e.g. biology, physics, chemistry")
 
     g = p.add_argument_group("stages")
     g.add_argument("--no-render", action="store_true", help="skip the edited video, reports only")
@@ -181,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
         serve(port=port, open_browser="--no-browser" not in rest,
               lan="--lan" in rest)
         return 0
+    # `lecturecut evaluate` scores a plan against a human editor's cuts.
+    if argv and argv[0] == "evaluate":
+        from .evaluate import main as evaluate_main
+        return evaluate_main(argv[1:])
     # `lecturecut worker` processes lectures uploaded through the web app.
     if argv and argv[0] == "worker":
         from . import worker
@@ -201,7 +206,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     _setup_logging(args.verbose, Path(args.log) if args.log else None)
-    cfg = apply_overrides(load_config(Path(args.config) if args.config else None), args)
+    from . import subjects
+    try:
+        cfg = subjects.apply(load_config(Path(args.config) if args.config else None), args.subject)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+    cfg = apply_overrides(cfg, args)
 
     jobs = _collect_jobs(args)
     log.info("%d lecture(s) queued", len(jobs))
