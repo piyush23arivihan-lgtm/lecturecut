@@ -7,9 +7,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "db:schema": "node scripts/apply-schema.mjs",
-    "user": "node scripts/user.mjs",
-    "check": "node scripts/check-setup.mjs"
+    "db:schema": "node --env-file-if-exists=.env.local scripts/apply-schema.mjs",
+    "user": "node --env-file-if-exists=.env.local scripts/user.mjs",
+    "check": "node --env-file-if-exists=.env.local scripts/check-setup.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1198.0",

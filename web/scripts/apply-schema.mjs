@@ -1,4 +1,4 @@
-// Applies db/schema.sql to DATABASE_URL.  Usage: DATABASE_URL=... npm run db:schema
+// Applies db/schema.sql to DATABASE_URL.  Usage: npm run db:schema  (reads web/.env.local)
 import { readFileSync } from "node:fs";
 import { neon } from "@neondatabase/serverless";
 

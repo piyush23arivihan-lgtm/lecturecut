@@ -56,10 +56,10 @@ project at neon.tech. Then create the table once:
 ```bash
 cd web
 npm install
-DATABASE_URL="postgres://..." npm run db:schema
+npm run db:schema
 ```
 
-On PowerShell: `$env:DATABASE_URL="postgres://..."; npm run db:schema`.
+The scripts read `DATABASE_URL` (and the S3 values) from `web/.env.local`.
 
 ## 3. Sign-in accounts
 
