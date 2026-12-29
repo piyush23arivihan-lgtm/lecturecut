@@ -53,7 +53,56 @@ def _load_model(device: str):
         log.info("loading PANNs CNN14 from %s", PANNS_FILE.parent)
     else:
         log.info("downloading PANNs CNN14 (~320 MB, once) to %s", PANNS_FILE.parent)
+        _download_panns(PANNS_FILE)
+    _modernize_checkpoint(PANNS_FILE)
     return AudioTagging(checkpoint_path=str(PANNS_FILE), device=device)
+
+
+# Official CNN14 checkpoint (Zenodo record 3987831) and its published checksum.
+PANNS_URL = "https://zenodo.org/records/3987831/files/Cnn14_mAP%3D0.431.pth?download=1"
+PANNS_MD5 = "541141fa2ee191a88f24a3219fff024e"
+
+
+def _md5(path: Path) -> str:
+    import hashlib
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _download_panns(dest: Path) -> None:
+    """Download the checkpoint and refuse it unless the checksum matches Zenodo's."""
+    import urllib.request
+    tmp = dest.with_suffix(".part")
+    urllib.request.urlretrieve(PANNS_URL, tmp)
+    if _md5(tmp) != PANNS_MD5:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("PANNs checkpoint download is corrupt (checksum mismatch); try again")
+    tmp.replace(dest)
+
+
+def _modernize_checkpoint(path: Path) -> None:
+    """The 2019 checkpoint uses PyTorch's legacy (pre-1.6) format, which torch>=2.6
+    refuses to load with its safe default (weights_only=True), and panns_inference
+    calls torch.load without arguments. Re-save it once in the current format.
+    The legacy file is only unpickled after its checksum matches the official one."""
+    import torch
+    try:
+        torch.load(path, map_location="cpu", weights_only=True)
+        return  # already in the current format
+    except Exception:
+        pass
+    if _md5(path) != PANNS_MD5:
+        path.unlink(missing_ok=True)
+        raise RuntimeError("PANNs checkpoint is not the official file (checksum mismatch); "
+                           "deleted it, run again to re-download")
+    log.info("converting PANNs checkpoint to the current PyTorch format (once)")
+    legacy = torch.load(path, map_location="cpu", weights_only=False)  # verified by checksum
+    tmp = path.with_suffix(".tmp")
+    torch.save({"model": legacy["model"]}, tmp)
+    tmp.replace(path)
 
 
 def _read_wav(path: Path) -> tuple[np.ndarray, int]:

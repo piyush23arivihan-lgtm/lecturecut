@@ -1,6 +1,6 @@
 # Latest stable versions as of 2026-12-29. torch is installed separately
 # (GPU build from PyTorch's own index): see modal_app.py / SETUP.bat.
-numpy>=2.6
+numpy>=2.5.5,<2.6   # numba (needed by librosa) does not support numpy 2.6 yet
 soundfile>=0.14
 pyyaml>=6.0.5
 

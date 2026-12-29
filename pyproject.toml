@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "Automated first-pass review and cutting for raw lecture footage"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-  "numpy>=2.6",
+  "numpy>=2.5.5,<2.6",
   "soundfile>=0.14",
   "pyyaml>=6.0.5",
 ]
