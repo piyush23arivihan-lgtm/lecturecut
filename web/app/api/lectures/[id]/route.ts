@@ -26,7 +26,7 @@ export async function POST(req: Request, { params }: Ctx) {
   }
   if (action === "retry" && l.status === "failed") {
     await q(
-      "update lectures set status = 'queued', error = null, progress = null, worker = null, updated_at = now() where id = $1 and status = 'failed'",
+      "update lectures set status = 'queued', error = null, progress = null, worker = null, attempts = 0, updated_at = now() where id = $1 and status = 'failed'",
       [l.id],
     );
     await wakeWorker();
