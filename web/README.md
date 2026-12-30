@@ -111,7 +111,10 @@ NVIDIA L4 in `asia-southeast1` (Singapore). Each execution processes **one** lec
 and exits, so billing stops and every run stays inside Cloud Run's 1-hour GA limit
 for GPU jobs (longer GPU jobs are still beta). The web app (`lib/wake.ts`) starts an
 execution when a lecture is started and again whenever one finishes while others
-wait; a Vercel Cron (`/api/cron/sweep`, every 30 min) restarts anything missed. At
+wait; a Vercel Cron (`/api/cron/sweep`) restarts anything missed. The cron needs
+Vercel Pro (Hobby allows only daily crons), so it is off during the trial; to turn it
+on, add to `web/vercel.json`:
+`"crons": [{ "path": "/api/cron/sweep", "schedule": "*/30 * * * *" }]`. At
 most `GPU_MAX_PARALLEL` (default 3, Cloud Run's starting L4 quota) run at once.
 
 Install the Google Cloud CLI, then from the repo root (PowerShell; values with

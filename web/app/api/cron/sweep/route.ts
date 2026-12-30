@@ -4,7 +4,7 @@ import { waitingCount } from "@/lib/queue";
 import { wakeWorker } from "@/lib/wake";
 
 /**
- * Vercel Cron (vercel.json, every 30 min): starts GPU workers if lectures are
+ * Vercel Cron (Pro only; add to vercel.json, see README section 5): starts GPU workers if lectures are
  * still waiting, e.g. after a missed wake-up or a crashed worker. Vercel sends
  * "Authorization: Bearer $CRON_SECRET".
  */
