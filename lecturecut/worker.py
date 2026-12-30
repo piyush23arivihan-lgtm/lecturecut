@@ -195,7 +195,9 @@ def run_job(api: Api, s3, bucket: str, job: dict, base_cfg: dict, work_root: Pat
             shutil.rmtree(work, ignore_errors=True)
 
 
-def main(config: Path | None = None, once: bool = False) -> int:
+def main(config: Path | None = None, once: bool = False, max_jobs: int = 0) -> int:
+    """Poll for lectures. once: exit when the queue is empty. max_jobs > 0: exit after
+    that many lectures (Cloud Run: one lecture per execution, within the 1-hour GA limit)."""
     base = os.environ.get("LECTURECUT_APP_URL")
     token = os.environ.get("LECTURECUT_WORKER_TOKEN")
     bucket = os.environ.get("S3_BUCKET")
@@ -209,7 +211,10 @@ def main(config: Path | None = None, once: bool = False) -> int:
     base_cfg = load_config(config)
     me = socket.gethostname()
     log.info("worker %s polling %s", me, base)
+    done = 0
     while True:
+        if max_jobs and done >= max_jobs:
+            return 0
         try:
             job = api.post("/api/worker/claim", {"worker": me})
         except Exception as exc:
@@ -218,6 +223,7 @@ def main(config: Path | None = None, once: bool = False) -> int:
         if job:
             log.info("claimed %s (%s)", job["id"], job.get("name"))
             run_job(api, s3, bucket, job, base_cfg, work_root)
+            done += 1
             continue
         if once:
             return 0

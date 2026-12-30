@@ -1,6 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { workerAuthorised } from "@/lib/auth";
 import { isUuid, q } from "@/lib/db";
+import { waitingCount } from "@/lib/queue";
+import { wakeWorker } from "@/lib/wake";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -51,6 +53,15 @@ export async function POST(req: Request, { params }: Ctx) {
       break;
     default:
       return NextResponse.json({ error: "unknown type" }, { status: 400 });
+  }
+  if (b.type === "done" || b.type === "failed") {
+    // This execution is about to exit (one lecture each): start the next one now
+    // instead of waiting for the cron sweep. slack=1: the finishing execution
+    // still counts as running for a moment.
+    after(async () => {
+      const waiting = await waitingCount();
+      if (waiting > 0) await wakeWorker(waiting, 1);
+    });
   }
   return NextResponse.json({ ok: true });
 }

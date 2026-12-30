@@ -197,8 +197,14 @@ def main(argv: list[str] | None = None) -> int:
                 cfg = Path(rest[rest.index(flag) + 1])
             except IndexError:
                 raise SystemExit(f"{flag} needs a path")
+        max_jobs = 0
+        if "--max-jobs" in rest:
+            try:
+                max_jobs = int(rest[rest.index("--max-jobs") + 1])
+            except (IndexError, ValueError):
+                raise SystemExit("--max-jobs needs a number")
         _setup_logging("-v" in rest, None)
-        return worker.main(cfg, once="--once" in rest)
+        return worker.main(cfg, once="--once" in rest, max_jobs=max_jobs)
 
     args = build_parser().parse_args(argv)
     if not args.inputs and not args.batch:

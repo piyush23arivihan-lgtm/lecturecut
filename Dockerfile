@@ -52,5 +52,7 @@ COPY subjects/ /app/subjects/
 COPY wordlists/ /app/wordlists/
 COPY config.yaml /app/config.yaml
 
-# Default: process lectures until the queue is empty, then exit (billing stops).
-CMD ["python", "-m", "lecturecut", "worker", "--config", "/app/config.yaml", "--once"]
+# Default: process one lecture (or none if the queue is empty), then exit so billing stops.
+# One per execution keeps each run inside Cloud Run's 1-hour GA limit for GPU jobs;
+# the web app starts one execution per waiting lecture.
+CMD ["python", "-m", "lecturecut", "worker", "--config", "/app/config.yaml", "--once", "--max-jobs", "1"]

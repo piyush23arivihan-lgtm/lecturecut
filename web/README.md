@@ -107,55 +107,72 @@ then `vercel --prod`.
 
 `Dockerfile` in the repo root builds the worker image (CUDA libraries, FFmpeg 9.1,
 Whisper large-v3, PANNs and YOLO baked in). It runs as a Cloud Run **job** on an
-NVIDIA L4 in `asia-southeast1` (Singapore): each execution processes lectures until
-the queue is empty, then exits, so billing stops. The web app starts executions when
-a lecture is started (`lib/wake.ts`), and a Vercel Cron (`/api/cron/sweep`, every
-30 min) restarts anything missed. At most `GPU_MAX_PARALLEL` (default 3, Cloud Run's
-starting L4 quota) run at once.
+NVIDIA L4 in `asia-southeast1` (Singapore). Each execution processes **one** lecture
+and exits, so billing stops and every run stays inside Cloud Run's 1-hour GA limit
+for GPU jobs (longer GPU jobs are still beta). The web app (`lib/wake.ts`) starts an
+execution when a lecture is started and again whenever one finishes while others
+wait; a Vercel Cron (`/api/cron/sweep`, every 30 min) restarts anything missed. At
+most `GPU_MAX_PARALLEL` (default 3, Cloud Run's starting L4 quota) run at once.
 
-Install the Google Cloud CLI, then from the repo root (PowerShell):
+Install the Google Cloud CLI, then from the repo root (PowerShell; values with
+commas must stay quoted):
 
 ```powershell
 gcloud auth login
 $P = "<project-id>"; $R = "asia-southeast1"
 gcloud config set project $P
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com iam.googleapis.com
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com iam.googleapis.com logging.googleapis.com
 gcloud artifacts repositories create lecturecut --repository-format=docker --location=$R
 
-# Build the image in the cloud (~20-30 min the first time; later builds reuse layers)
+# Build account (new projects give the default one no permissions)
+gcloud iam service-accounts create lecturecut-build
+foreach ($role in "roles/logging.logWriter","roles/artifactregistry.writer","roles/storage.objectViewer") {
+  gcloud projects add-iam-policy-binding $P --member "serviceAccount:lecturecut-build@$P.iam.gserviceaccount.com" --role $role --condition=None }
+
+# Build the image in the cloud (~15 min the first time; later builds reuse layers)
 gcloud builds submit --config cloudbuild.yaml --region $R
 
 # Worker settings from web/.env.local (writes the gitignored .env.cloudrun.yaml)
 python tools/cloudrun_env.py https://<your-app>.vercel.app
 
 $IMG = "$R-docker.pkg.dev/$P/lecturecut/worker:latest"
-gcloud run jobs deploy lecturecut-worker --image $IMG --region $R `
-  --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy --cpu 4 --memory 16Gi `
-  --tasks 1 --max-retries 0 --task-timeout 4h --env-vars-file .env.cloudrun.yaml `
-  --add-volume name=work,type=ephemeral-disk,size=10Gi --add-volume-mount volume=work,mount-path=/work
+$GPU = @("--gpu","1","--gpu-type","nvidia-l4","--no-gpu-zonal-redundancy","--cpu","4","--memory","16Gi","--tasks","1","--max-retries","0","--task-timeout","1h")
+$VOL = @("--add-volume","name=work,type=ephemeral-disk,size=10Gi","--add-volume-mount","volume=work,mount-path=/work")
+gcloud run jobs deploy lecturecut-worker --image $IMG --region $R @GPU @VOL --env-vars-file .env.cloudrun.yaml
 
 # One-off GPU check (GPU, NVENC, Whisper/PANNs on CUDA); output is in the logs
-gcloud run jobs deploy lecturecut-check --image $IMG --region $R `
-  --gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy --cpu 4 --memory 16Gi `
-  --tasks 1 --max-retries 0 --task-timeout 20m --command python --args="-m,lecturecut.cloud,check"
+gcloud run jobs deploy lecturecut-check --image $IMG --region $R @GPU @VOL --command python "--args=-m,lecturecut.cloud,check"
 gcloud run jobs execute lecturecut-check --region $R --wait
-gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=lecturecut-check" --limit 30 --format "value(textPayload)"
+gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=lecturecut-check" --limit 40 --format "value(textPayload)"
 
-# Service account the web app uses to start executions
+# Account the web app uses to start executions. No key file: organisation
+# policy blocks keys, and Vercel OIDC + Workload Identity Federation is safer.
 gcloud iam service-accounts create lecturecut-web
-gcloud projects add-iam-policy-binding $P --member "serviceAccount:lecturecut-web@$P.iam.gserviceaccount.com" --role roles/run.invoker
-gcloud projects add-iam-policy-binding $P --member "serviceAccount:lecturecut-web@$P.iam.gserviceaccount.com" --role roles/run.viewer
-gcloud iam service-accounts keys create sa-key.json --iam-account "lecturecut-web@$P.iam.gserviceaccount.com"
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("sa-key.json")) | Set-Clipboard   # then delete sa-key.json
+foreach ($role in "roles/run.invoker","roles/run.viewer") {
+  gcloud projects add-iam-policy-binding $P --member "serviceAccount:lecturecut-web@$P.iam.gserviceaccount.com" --role $role --condition=None }
+gcloud services enable iamcredentials.googleapis.com sts.googleapis.com
+$TEAM = "<vercel-team-slug>"; $N = gcloud projects describe $P --format "value(projectNumber)"
+gcloud iam workload-identity-pools create vercel --location global
+gcloud iam workload-identity-pools providers create-oidc vercel --location global --workload-identity-pool vercel `
+  --issuer-uri "https://oidc.vercel.com/$TEAM" --allowed-audiences "https://vercel.com/$TEAM" `
+  --attribute-mapping "google.subject=assertion.sub" `
+  --attribute-condition "assertion.sub == 'owner:$TEAM:project:lecturecut:environment:production'"
+gcloud iam service-accounts add-iam-policy-binding "lecturecut-web@$P.iam.gserviceaccount.com" --role roles/iam.workloadIdentityUser `
+  --member "principalSet://iam.googleapis.com/projects/$N/locations/global/workloadIdentityPools/vercel/*"
 ```
 
-Vercel env: `GCP_SA_KEY` (the base64 text), `GCP_REGION`, `GCP_JOB=lecturecut-worker`,
-`GPU_MAX_PARALLEL=3`, `CRON_SECRET` (from `.env.local`), then redeploy.
+Vercel: Settings → Security → **Secure backend access with OIDC federation** on,
+issuer mode **Team**. Env: `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`,
+`GCP_SERVICE_ACCOUNT_EMAIL`, `GCP_WORKLOAD_IDENTITY_POOL_ID=vercel`,
+`GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID=vercel`, `GCP_REGION`,
+`GCP_JOB=lecturecut-worker`, `GPU_MAX_PARALLEL=3`, `CRON_SECRET` (from
+`.env.local`), then redeploy. Only Production deployments of the `lecturecut`
+project can start workers (the provider's attribute condition).
 
 Scratch disk: Cloud Run gives each instance 10 GiB of ephemeral disk by default. A
 2-hour lecture needs more: request the quota "Max ephemeral disk per instance"
-(`run.googleapis.com/max_per_instance_ephemeral_disk`) at 100 GiB, then redeploy
-the worker with `size=100Gi`.
+(`run.googleapis.com/max_per_instance_ephemeral_disk`) at 100 GiB in the region, then
+redeploy the worker with `size=100Gi`.
 
 After a code change: `gcloud builds submit ...` again, then
 `gcloud run jobs update lecturecut-worker --image $IMG --region $R`.

@@ -11,6 +11,10 @@ steps:
     args: ["build", "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_IMAGE}:latest", "."]
 images:
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_IMAGE}:latest
+# New projects give the default build account no permissions, so builds run as a
+# dedicated account with only: logging.logWriter, artifactregistry.writer,
+# storage.objectViewer (web/README.md section 5).
+serviceAccount: projects/${PROJECT_ID}/serviceAccounts/lecturecut-build@${PROJECT_ID}.iam.gserviceaccount.com
 options:
   machineType: E2_HIGHCPU_8
   diskSizeGb: 200
