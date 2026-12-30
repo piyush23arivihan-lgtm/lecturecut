@@ -80,9 +80,10 @@ def transcribe(
     beam_size: int = 5,
     vad: bool = True,
     initial_prompt: str | None = HINGLISH_PROMPT,
+    batch_size: int = 0,
 ) -> list[Segment]:
     try:
-        from faster_whisper import WhisperModel  # type: ignore
+        from faster_whisper import BatchedInferencePipeline, WhisperModel  # type: ignore
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError(
             "faster-whisper not installed. `pip install faster-whisper` "
@@ -93,16 +94,17 @@ def transcribe(
 
     WHISPER_DIR.mkdir(parents=True, exist_ok=True)
     log.info("loading whisper %s on %s", model_size, device)
+    on_gpu = True
     try:
         model = WhisperModel(model_size, device=device, compute_type=compute_type,
                              download_root=str(WHISPER_DIR))
     except Exception as exc:
         log.warning("%s/%s unavailable (%s); falling back to CPU int8", device, compute_type, exc)
+        on_gpu = False
         model = WhisperModel(model_size, device="cpu", compute_type="int8",
                              download_root=str(WHISPER_DIR))
 
-    seg_iter, info = model.transcribe(
-        load_audio(audio),
+    opts = dict(
         language=language,              # None -> autodetect, right for code-switching
         task="transcribe",
         beam_size=beam_size,
@@ -112,6 +114,15 @@ def transcribe(
         initial_prompt=initial_prompt,
         condition_on_previous_text=False,  # stops runaway repetition on long files
     )
+    if batch_size > 0 and on_gpu and device != "cpu":
+        # Batched: VAD splits speech into chunks that are decoded together on the GPU.
+        # Needs VAD; each chunk is decoded independently (no previous-text conditioning).
+        log.info("batched transcription, batch_size=%d", batch_size)
+        opts["vad_filter"] = True
+        seg_iter, info = BatchedInferencePipeline(model=model).transcribe(
+            load_audio(audio), batch_size=batch_size, **opts)
+    else:
+        seg_iter, info = model.transcribe(load_audio(audio), **opts)
     log.info("detected language: %s (p=%.2f)", info.language, info.language_probability)
 
     out: list[Segment] = []

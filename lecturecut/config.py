@@ -30,6 +30,7 @@ DEFAULTS: dict[str, Any] = {
         "language": None,
         "beam_size": 5,
         "vad": True,
+        "batch_size": 16,  # GPU: speech chunks decoded together (3-4x faster); 0 = one by one
     },
     "words": {
         "profanity_list": "wordlists/inappropriate_hinglish.txt",

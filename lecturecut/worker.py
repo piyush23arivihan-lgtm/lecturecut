@@ -31,7 +31,7 @@ from pathlib import Path
 
 from .config import load_config
 from .pipeline import Job, process
-from .util import require_tool, run
+from .util import ffprobe_json, require_tool, run
 
 log = logging.getLogger("lecturecut.worker")
 
@@ -91,21 +91,39 @@ def job_config(base: dict, opts: dict) -> dict:
     return cfg
 
 
+def _browser_ready(src: Path) -> bool:
+    """True when the file already plays in every browser: H.264 (8-bit 4:2:0) video
+    with AAC or no audio. Then the preview is a quick copy, not a re-encode."""
+    try:
+        info = ffprobe_json(src)
+    except Exception:
+        return False
+    v = [s for s in info.get("streams", []) if s.get("codec_type") == "video"]
+    a = [s for s in info.get("streams", []) if s.get("codec_type") == "audio"]
+    return (len(v) == 1 and v[0].get("codec_name") == "h264" and v[0].get("pix_fmt") == "yuv420p"
+            and all(x.get("codec_name") == "aac" for x in a))
+
+
 def make_proxy(src: Path, out: Path, encoder: str) -> Path:
-    """720p H.264 + AAC with faststart: what every browser plays. Raw camera
-    files (HEVC .mov, pcm audio, .MTS) mostly do not play in a browser."""
+    """Browser preview of the raw lecture: H.264 + AAC with faststart. Raw camera
+    files (HEVC .mov, pcm audio, .MTS) mostly do not play in a browser; files that
+    already do are only remuxed (seconds instead of a full re-encode)."""
     require_tool("ffmpeg")
+    base = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src)]
+    if _browser_ready(src):
+        log.info("source already plays in browsers; preview is a stream copy")
+        run([*base, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", str(out)])
+        return out
     venc = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "28"] if "nvenc" in encoder \
         else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "28"]
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-           "-vf", "scale=-2:720", *venc, "-c:a", "aac", "-b:a", "96k", "-ac", "1",
+    cmd = [*base, "-vf", "scale=-2:720,format=yuv420p", *venc, "-c:a", "aac", "-b:a", "96k", "-ac", "1",
            "-movflags", "+faststart", str(out)]
     try:
         run(cmd)
-    except RuntimeError:
+    except RuntimeError as exc:
         if "nvenc" not in encoder:
             raise
-        log.warning("nvenc proxy failed, retrying with libx264")
+        log.warning("nvenc proxy failed, retrying with libx264: %s", str(exc)[-600:])
         return make_proxy(src, out, "libx264")
     return out
 

@@ -190,6 +190,7 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
                     wav, model_size=tc["model"], device=cfg["device"],
                     compute_type=tc["compute_type"], language=tc["language"],
                     beam_size=tc["beam_size"], vad=tc["vad"], initial_prompt=prompt,
+                    batch_size=int(tc.get("batch_size") or 0),
                 )
                 transcribe.save(segs, tr_path)
             except RuntimeError as exc:

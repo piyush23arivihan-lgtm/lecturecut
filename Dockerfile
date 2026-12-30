@@ -52,6 +52,9 @@ COPY subjects/ /app/subjects/
 COPY wordlists/ /app/wordlists/
 COPY config.yaml /app/config.yaml
 
+# Models are baked in above: never contact Hugging Face at run time.
+ENV HF_HUB_OFFLINE=1
+
 # Default: process one lecture (or none if the queue is empty), then exit so billing stops.
 # One per execution keeps each run inside Cloud Run's 1-hour GA limit for GPU jobs;
 # the web app starts one execution per waiting lecture.

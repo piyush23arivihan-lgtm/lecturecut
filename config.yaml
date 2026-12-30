@@ -29,6 +29,7 @@ transcribe:
   language: null         # null = autodetect, best for Hinglish code-switching
   beam_size: 5
   vad: true
+  batch_size: 16         # GPU only: chunks decoded together, 3-4x faster; 0 = one at a time
 
 words:
   profanity_list: wordlists/inappropriate_hinglish.txt
