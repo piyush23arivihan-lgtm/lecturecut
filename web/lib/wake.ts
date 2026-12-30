@@ -15,12 +15,18 @@ import { ExternalAccountClient } from "google-auth-library";
  *   GPU_MAX_PARALLEL (default 3 = Cloud Run's starting L4 quota).
  * Modal (alternative): MODAL_TRIGGER_URL.
  */
+/** Last wake-up problem in this function instance, shown by the (secret-protected) cron route. */
+export const wakeStatus = { lastError: "" };
+
 export async function wakeWorker(wanted = 1, slack = 0): Promise<number> {
+  wakeStatus.lastError = "";
   try {
     if (process.env.GCP_SERVICE_ACCOUNT_EMAIL) return await startCloudRun(wanted, slack);
     if (process.env.MODAL_TRIGGER_URL) return await startModal(wanted);
+    wakeStatus.lastError = "no GPU worker configured (GCP_SERVICE_ACCOUNT_EMAIL is empty)";
   } catch (e) {
     console.error("wake worker failed:", e);
+    wakeStatus.lastError = describe(e);
   }
   return 0;
 }
@@ -75,4 +81,12 @@ async function startModal(wanted: number): Promise<number> {
     else started++;
   }
   return started;
+}
+
+/** Short, secret-free description: Google's error body (no tokens), else the message. */
+function describe(e: unknown): string {
+  const err = e as { response?: { status?: number; data?: unknown }; message?: string };
+  const body = err.response?.data;
+  const text = body ? `HTTP ${err.response?.status}: ${typeof body === "string" ? body : JSON.stringify(body)}` : String(err.message || e);
+  return text.slice(0, 600);
 }
