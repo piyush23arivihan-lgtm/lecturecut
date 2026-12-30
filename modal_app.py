@@ -45,17 +45,8 @@ def _bake_models() -> None:
     """Runs once during the image build: fetch every model into /models."""
     import os
     os.environ["LECTURECUT_MODELS"] = "/models"
-    import lecturecut  # noqa: F401  (sets the model cache paths)
-    from faster_whisper import WhisperModel
-    from lecturecut.paths import WHISPER_DIR
-    WhisperModel("large-v3", device="cpu", compute_type="int8", download_root=str(WHISPER_DIR))
-    from lecturecut.events import _load_model
-    _load_model("cpu")
-    from ultralytics import YOLO
-    from lecturecut.paths import YOLO_FILE
-    if not YOLO_FILE.exists():
-        YOLO("yolov8n.pt")
-        Path("yolov8n.pt").replace(YOLO_FILE)
+    from lecturecut.cloud import bake_models
+    bake_models()
 
 
 # Versions: latest stable everywhere, checked 2026-12-29.
@@ -146,37 +137,7 @@ def sweep() -> None:
 @app.function(image=gpu_image, gpu="L4", timeout=900)
 def check_gpu() -> str:
     """modal run modal_app.py::check_gpu  -  answers: GPU visible? NVENC usable?"""
-    import subprocess
-
-    def sh(cmd: str) -> str:
-        p = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-        return (p.stdout + p.stderr).strip()
-
-    lines = ["GPU: " + sh("nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader")]
-    import torch
-    lines.append(f"torch CUDA: {torch.cuda.is_available()}")
-    lines.append("ffmpeg nvenc encoders: " + (sh("ffmpeg -hide_banner -encoders | grep nvenc") or "none"))
-    test = sh("ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=1920x1080:rate=25 -t 3 "
-              "-c:v h264_nvenc -f null - && echo NVENC_OK")
-    lines.append("NVENC encode test: " + ("WORKS" if "NVENC_OK" in test else "FAILED -> renders will use libx264 (CPU)\n" + test[-400:]))
-    import ctranslate2
-    lines.append(f"Whisper engine (ctranslate2 {ctranslate2.__version__}) CUDA devices: "
-                 f"{ctranslate2.get_cuda_device_count()}")
-    try:                                   # really load cuBLAS/cuDNN, not just count GPUs
-        import numpy as np
-        from faster_whisper import WhisperModel
-        from lecturecut.paths import WHISPER_DIR
-        m = WhisperModel("large-v3", device="cuda", compute_type="float16", download_root=str(WHISPER_DIR))
-        list(m.transcribe(np.zeros(16000, dtype=np.float32))[0])
-        lines.append("Whisper large-v3 on GPU: WORKS")
-    except Exception as exc:
-        lines.append(f"Whisper large-v3 on GPU: FAILED - {exc}")
-    try:
-        from lecturecut.events import _load_model
-        _load_model("cuda")
-        lines.append("PANNs on GPU: WORKS")
-    except Exception as exc:
-        lines.append(f"PANNs on GPU: FAILED - {exc}")
-    report = "\n".join(lines)
+    from lecturecut.cloud import gpu_report
+    report = gpu_report()
     print(report)
     return report

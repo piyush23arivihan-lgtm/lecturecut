@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentEmail } from "@/lib/auth";
 import { getLecture, q } from "@/lib/db";
-import { wakeWorker } from "@/lib/modal";
+import { wakeWorker } from "@/lib/wake";
 
 type Ctx = { params: Promise<{ id: string }> };
 

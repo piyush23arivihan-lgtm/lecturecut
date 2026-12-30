@@ -1,0 +1,10 @@
+# Only what the Dockerfile copies is needed; keep the build upload small.
+*
+!Dockerfile
+!requirements.txt
+!config.yaml
+!lecturecut/
+!subjects/
+!wordlists/
+**/__pycache__
+**/*.pyc
