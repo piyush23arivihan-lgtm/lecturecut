@@ -49,16 +49,24 @@ def _has_cue(words: list[Word]) -> bool:
     return any(r.search(raw) or r.search(folded) for r in _CUE_RE)
 
 
-def _units(segments: list[Segment], max_words: int = 24) -> list[list[Word]]:
-    """Whisper segments, split into pieces of at most `max_words` words so a
-    long segment does not hide a short retake inside it."""
+def _units(segments: list[Segment], max_words: int = 24, pause: float = 0.6) -> list[list[Word]]:
+    """Phrases: Whisper segments split at sentence ends, at pauses of `pause`
+    seconds and after `max_words` words. Batched decoding returns 20-40 s
+    segments, so a retake only lines up with its repeat once both start a
+    phrase of their own."""
     out: list[list[Word]] = []
     for s in segments:
-        ws = [w for w in s.words if w.end > w.start]
-        for i in range(0, len(ws), max_words):
-            piece = ws[i:i + max_words]
-            if piece:
+        piece: list[Word] = []
+        for w in (w for w in s.words if w.end > w.start):
+            if piece and (w.start - piece[-1].end >= pause or len(piece) >= max_words):
                 out.append(piece)
+                piece = []
+            piece.append(w)
+            if w.text.strip().endswith((".", "?", "!", "\u0964")):
+                out.append(piece)
+                piece = []
+        if piece:
+            out.append(piece)
     return out
 
 

@@ -32,3 +32,19 @@ const KIND_COLOR: Record<string, string> = {
 
 export const kindLabel = (k: string) => KIND_LABEL[k] || k.replace(/_/g, " ");
 export const kindColour = (k: string) => KIND_COLOR[k] || "#888";
+
+/** "31 Dec 2026, 5:30 pm" in Indian time, the team's clock. */
+export function when(iso: string | Date): string {
+  return new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+}
+
+/** Human status for a lecture, from its status and which step it is in. */
+export function statusText(status: string, job?: string): string {
+  if (status === "queued") return job === "render" ? "Waiting to render" : "Waiting";
+  if (status === "running") return job === "render" ? "Rendering" : "Analysing";
+  if (status === "review") return "Needs review";
+  if (status === "done") return "Edited";
+  if (status === "failed") return "Failed";
+  if (status === "uploading") return "Uploading";
+  return status;
+}

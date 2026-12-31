@@ -1,6 +1,26 @@
 import { neon } from "@neondatabase/serverless";
 
-export type Status = "uploading" | "queued" | "running" | "done" | "failed";
+export type Status = "uploading" | "queued" | "running" | "review" | "done" | "failed";
+export type JobKind = "analyse" | "render";
+export type Decision = "approve" | "reject";
+
+export interface Candidate {
+  id: string;
+  start: number;
+  end: number;
+  suggested: boolean;
+  kinds: string[];
+  label: string;
+  confidence: number;
+  text: string;
+}
+
+export interface FinalSummary {
+  cuts: number;
+  removed_seconds: number;
+  kept_seconds: number;
+  removed_pct: number;
+}
 
 export interface Lecture {
   id: string;
@@ -19,8 +39,12 @@ export interface Lecture {
     num_cuts: number;
     over_budget?: boolean;
     by_kind: Record<string, { count: number; seconds: number; action: string }>;
+    final?: FinalSummary;
   } | null;
   outputs: Record<string, string> | null;
+  job: JobKind;
+  decisions: Record<string, Decision>;
+  render_cuts: [number, number][] | null;
   error: string | null;
   worker: string | null;
   attempts: number;

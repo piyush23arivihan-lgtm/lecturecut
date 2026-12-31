@@ -5,10 +5,11 @@ export default function Account() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <div className="card" style={{ maxWidth: 420 }}>
-      <h2 style={{ marginTop: 0 }}>Change password</h2>
+    <div className="card" style={{ maxWidth: 440 }}>
+      <h1>Change password</h1>
+      <p className="small muted">Pick something only you know, at least 10 characters.</p>
       <form
-        style={{ display: "flex", flexDirection: "column", gap: 10 }}
+        className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
           const form = e.currentTarget;
@@ -31,7 +32,7 @@ export default function Account() {
         <label className="field">New password again<input type="password" name="again" autoComplete="new-password" minLength={10} required /></label>
         <button disabled={busy}>Save</button>
       </form>
-      {msg && <p className={msg.ok ? "" : "error"} style={msg.ok ? { color: "var(--ok)" } : undefined}>{msg.text}</p>}
+      {msg && <div className={`notice small ${msg.ok ? "ok" : "bad"}`} style={{ marginTop: 14, marginBottom: 0 }}>{msg.text}</div>}
     </div>
   );
 }

@@ -15,6 +15,10 @@ silence:
   leave: 0.45            # seconds of pause left behind, so speech has air
   head_tail_grace: 2.0   # ignore silence in the first/last N seconds
 
+speech:                  # voice-activity guard (Silero VAD, CPU)
+  enabled: true          # no sip/cough/pause cut may cut into talking
+  threshold: 0.5         # higher = less audio counts as speech
+
 events:                  # sneeze / cough / throat-clear / sip, via PANNs
   enabled: true
   window: 2.0
@@ -69,7 +73,11 @@ vision:                  # presenter leaves frame
 plan:
   snap_radius: 0.35      # how far a cut may move to land in silence
   min_cut: 0.15
+  min_event_cut: 0.6     # a cut left shorter than this after guarding speech is skipped
+                         # (tiny cuts save nothing and show as a jump in the picture)
+  speech_pad: 0.12       # seconds kept either side of detected speech
   merge_gap: 0.30        # join cuts closer together than this
+  join_quiet_gap: 1.5    # ...or up to this far apart if nobody speaks in between
   protect_speech: true   # never cut across a confidently-recognised word
   max_removed_pct: 35.0  # abort if the plan removes more than this
   min_keep: 0.40         # discard keep-slivers shorter than this

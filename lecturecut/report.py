@@ -85,6 +85,7 @@ def write_json(plan: CutPlan, path: Path, *, extra: dict | None = None) -> None:
         "keeps": [{"start": round(a, 3), "end": round(b, 3)} for a, b in plan.keeps],
         "detections": [d.to_dict() for d in sorted(plan.detections, key=lambda x: x.start)],
         "skipped": [d.to_dict() for d in plan.skipped],
+        "candidates": plan.candidates(),
     }
     if extra:
         payload["meta"] = extra

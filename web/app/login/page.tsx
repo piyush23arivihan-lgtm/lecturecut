@@ -13,11 +13,14 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   const { error, callbackUrl } = await searchParams;
   const safeCallback = callbackUrl && callbackUrl.startsWith("/") && !callbackUrl.startsWith("//") ? callbackUrl : "/";
   return (
-    <div className="card" style={{ maxWidth: 380, margin: "60px auto" }}>
-      <h2 style={{ marginTop: 0 }}>Sign in</h2>
-      {error && <p className="error">{MESSAGES[error] || "Sign-in failed, try again."}</p>}
-      <LoginForm callbackUrl={safeCallback} google={googleEnabled()} />
-      <p className="small muted">No account? Ask the admin to add you.</p>
+    <div className="auth">
+      <div className="card">
+        <h1>Sign in</h1>
+        <p className="muted small">Use the email and password your admin gave you.</p>
+        {error && <div className="notice bad small">{MESSAGES[error] || "Sign-in failed, try again."}</div>}
+        <LoginForm callbackUrl={safeCallback} google={googleEnabled()} />
+      </div>
+      <p className="small muted" style={{ textAlign: "center" }}>No account? Ask an admin of your team to add you.</p>
     </div>
   );
 }

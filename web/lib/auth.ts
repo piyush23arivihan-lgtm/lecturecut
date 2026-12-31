@@ -84,6 +84,23 @@ export async function currentEmail(): Promise<string | null> {
   return rows.length ? email : null;
 }
 
+export type Role = "user" | "admin";
+export interface CurrentUser { email: string; name: string | null; role: Role }
+
+/** The signed-in user with their role. Google sign-ins without a users row are plain users. */
+export async function currentUser(): Promise<CurrentUser | null> {
+  const email = await currentEmail();
+  if (!email) return null;
+  const [u] = await q<{ name: string | null; role: Role }>("select name, role from users where email = $1 and active", [email]);
+  return { email, name: u?.name ?? null, role: u?.role === "admin" ? "admin" : "user" };
+}
+
+/** The signed-in admin, or null. Checked on every admin request, not cached in the session. */
+export async function currentAdmin(): Promise<CurrentUser | null> {
+  const u = await currentUser();
+  return u?.role === "admin" ? u : null;
+}
+
 /** Bearer check for the GPU worker routes. */
 export function workerAuthorised(req: Request): boolean {
   const token = process.env.WORKER_TOKEN;

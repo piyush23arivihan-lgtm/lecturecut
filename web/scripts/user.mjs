@@ -5,6 +5,8 @@
 //   node scripts/user.mjs disable <email>         blocks sign-in at once
 //   node scripts/user.mjs enable <email>
 //   node scripts/user.mjs list
+//   node scripts/user.mjs admin <email>           make an admin (manages the team in the app)
+//   node scripts/user.mjs member <email>          back to a normal member
 import { existsSync, readFileSync } from "node:fs";
 import { randomBytes, scryptSync } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
@@ -74,15 +76,22 @@ switch (cmd) {
     console.log(r.length ? `${cmd}d ${email}` : `no user ${email}`);
     break;
   }
+  case "admin":
+  case "member": {
+    needEmail();
+    const r = await sql.query("update users set role = $2 where email = $1 returning email", [email, cmd === "admin" ? "admin" : "user"]);
+    console.log(r.length ? `${email} is now ${cmd === "admin" ? "an admin" : "a member"}` : `no user ${email} - add them first`);
+    break;
+  }
   case "list": {
     const rows = await sql.query(
-      "select email, name, active, locked_until > now() as locked, last_login_at from users order by created_at",
+      "select email, name, role, active, locked_until > now() as locked, last_login_at from users order by created_at",
     );
     if (!rows.length) console.log("no users yet - add one: node scripts/user.mjs add you@company.com Your Name");
     for (const u of rows)
-      console.log(`${u.active ? (u.locked ? "LOCKED " : "active ") : "off    "} ${u.email.padEnd(36)} ${(u.name || "").padEnd(20)} last login: ${u.last_login_at ? new Date(u.last_login_at).toISOString().slice(0, 16) : "never"}`);
+      console.log(`${u.active ? (u.locked ? "LOCKED " : "active ") : "off    "} ${u.email.padEnd(36)} ${(u.name || "").padEnd(20)} ${u.role === "admin" ? "admin " : "member"} last login: ${u.last_login_at ? new Date(u.last_login_at).toISOString().slice(0, 16) : "never"}`);
     break;
   }
   default:
-    console.log("usage: node scripts/user.mjs add|reset|disable|enable|list [email] [name]");
+    console.log("usage: node scripts/user.mjs add|reset|disable|enable|admin|member|list [email] [name]");
 }

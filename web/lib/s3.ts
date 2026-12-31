@@ -92,3 +92,12 @@ export async function getJson<T>(key: string): Promise<T | null> {
 export function safeFileName(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "part";
 }
+
+export async function getText(key: string): Promise<string | null> {
+  try {
+    const r = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+    return await r.Body!.transformToString("utf-8");
+  } catch {
+    return null;
+  }
+}

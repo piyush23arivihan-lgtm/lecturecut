@@ -156,12 +156,80 @@ def load(path: Path) -> list[Segment]:
     ]
 
 
+def lines(segments: list[Segment], *, max_dur: float = 6.0, max_chars: int = 90,
+          pause: float = 0.6) -> list[tuple[float, float, str]]:
+    """Readable subtitle lines from word timings: broken at sentence ends, pauses
+    and length. Batched decoding returns 20-40 s segments, unreadable as one
+    subtitle. Segments without words are used as they are."""
+    out: list[tuple[float, float, str]] = []
+    for s in segments:
+        ws = [w for w in s.words if w.end > w.start and w.text.strip()]
+        if not ws:
+            if s.text.strip():
+                out.append((s.start, s.end, s.text.strip()))
+            continue
+        cur: list[Word] = []
+
+        def flush() -> None:
+            if cur:
+                out.append((cur[0].start, cur[-1].end, " ".join(w.text.strip() for w in cur)))
+                cur.clear()
+
+        for w in ws:
+            if cur and (w.start - cur[-1].end >= pause or w.end - cur[0].start > max_dur
+                        or sum(len(x.text) + 1 for x in cur) + len(w.text) > max_chars):
+                flush()
+            cur.append(w)
+            if w.text.strip().endswith((".", "?", "!", "\u0964")) and w.end - cur[0].start >= 1.5:
+                flush()
+        flush()
+    return out
+
+
 def write_srt(segments: list[Segment], path: Path) -> None:
     from .util import hhmmss
 
-    lines = []
-    for i, s in enumerate(segments, 1):
-        a = hhmmss(s.start).replace(".", ",")
-        b = hhmmss(s.end).replace(".", ",")
-        lines += [str(i), f"{a} --> {b}", s.text, ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
+    out = []
+    for i, (a, b, text) in enumerate(lines(segments), 1):
+        out += [str(i), f"{hhmmss(a).replace('.', ',')} --> {hhmmss(b).replace('.', ',')}", text, ""]
+    path.write_text("\n".join(out), encoding="utf-8")
+
+
+def write_txt(segments: list[Segment], path: Path, *, title: str = "") -> None:
+    """Plain transcript, one timed line each, for reading or pasting into a doc."""
+    from .util import hhmmss
+
+    body = [f"[{hhmmss(a, millis=False)}] {text}" for a, b, text in lines(segments)]
+    head = [title, ""] if title else []
+    path.write_text("\n".join(head + body) + "\n", encoding="utf-8")
+
+
+def write_lines_json(segments: list[Segment], path: Path) -> None:
+    """Compact [[start, end, text], ...] for the web app's transcript view."""
+    rows = [[round(a, 2), round(b, 2), text] for a, b, text in lines(segments)]
+    path.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+
+
+def to_edited_timeline(segments: list[Segment], cuts: list[tuple[float, float]]) -> list[Segment]:
+    """The transcript as heard in the edited video: words inside a cut are gone,
+    later words move earlier by the time removed before them."""
+    cuts = sorted(cuts)
+
+    def removed_before(t: float) -> float:
+        return sum(min(b, t) - a for a, b in cuts if a < t)
+
+    def inside(t: float) -> bool:
+        return any(a <= t < b for a, b in cuts)
+
+    out: list[Segment] = []
+    for s in segments:
+        ws = [Word(start=w.start - removed_before(w.start), end=w.end - removed_before(w.end),
+                   text=w.text, prob=w.prob)
+              for w in s.words if not inside((w.start + w.end) / 2)]
+        if ws:
+            out.append(Segment(start=ws[0].start, end=ws[-1].end,
+                               text=" ".join(w.text.strip() for w in ws), words=ws))
+        elif not s.words and not inside((s.start + s.end) / 2):
+            out.append(Segment(start=s.start - removed_before(s.start), end=s.end - removed_before(s.end),
+                               text=s.text, words=[]))
+    return out

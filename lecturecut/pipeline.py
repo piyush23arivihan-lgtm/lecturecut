@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import concepts, cut, events, merge, plan as planner, report, retakes, silence, transcribe, vision, words
+from . import concepts, cut, events, merge, plan as planner, report, retakes, silence, speech, transcribe, vision, words
 from .util import Detection, duration_of
 
 log = logging.getLogger("lecturecut.pipeline")
@@ -19,7 +19,7 @@ def plan_cuts_for_hash(p) -> list[tuple[float, float]]:
     return p.cuts
 
 
-STAGES = ["merge", "audio", "silence", "events", "transcribe", "words", "vision", "plan", "render", "report"]
+STAGES = ["merge", "audio", "silence", "speech", "events", "transcribe", "words", "vision", "plan", "render", "report"]
 
 
 @dataclass
@@ -82,6 +82,7 @@ STAGE_INFO: dict[str, tuple[str, float]] = {
     "merge":      ("Joining the parts together", 0.05),
     "audio":      ("Pulling out the audio", 0.03),
     "silence":    ("Finding long pauses", 0.04),
+    "speech":     ("Marking where you are talking", 0.03),
     "events":     ("Listening for sneezes, coughs, sipping", 0.18),
     "transcribe": ("Writing out everything that was said", 0.40),
     "words":      ("Checking for inappropriate words", 0.02),
@@ -160,6 +161,21 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
         sils, threshold=sc["threshold"], leave=sc["leave"],
         total=total, head_tail_grace=sc["head_tail_grace"],
     )
+
+    # ---- speech guard (VAD) ------------------------------------------
+    sp_path = job.work / "speech.json"
+    speech_spans: list[tuple[float, float]] = []
+    spc = cfg.get("speech", {})
+    if spc.get("enabled", True):
+        if not (skip("speech") and sp_path.exists()):
+            try:
+                spans = speech.find_speech(wav, threshold=spc.get("threshold", 0.5))
+            except RuntimeError as exc:
+                log.warning("[%s] speech guard skipped: %s", job.name, exc)
+                spans = []
+            sp_path.write_text(json.dumps([[round(a, 3), round(b, 3)] for a, b in spans]), encoding="utf-8")
+            mark("speech")
+        speech_spans = [tuple(x) for x in json.loads(sp_path.read_text(encoding="utf-8"))]
 
     # ---- audio events -------------------------------------------------
     ev_path = _dets_path(job, "events")
@@ -257,8 +273,10 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
     # ---- plan ----------------------------------------------------------
     pc = cfg["plan"]
     kw = dict(
-        total=total, silences=sils, segments=segments,
+        total=total, silences=sils, segments=segments, speech_spans=speech_spans,
         snap_radius=pc["snap_radius"], min_cut=pc["min_cut"], merge_gap=pc["merge_gap"],
+        min_event_cut=pc.get("min_event_cut", 0.6), speech_pad=pc.get("speech_pad", 0.12),
+        join_quiet_gap=pc.get("join_quiet_gap", 1.5),
         protect_speech=pc["protect_speech"], min_keep=pc["min_keep"],
     )
     over_budget = False
@@ -312,6 +330,9 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
     )
     if segments and rc["srt"]:
         transcribe.write_srt(segments, base.with_name(f"{job.name}.srt"))
+    if segments:
+        transcribe.write_txt(segments, base.with_name(f"{job.name}_transcript.txt"), title=job.name)
+        transcribe.write_lines_json(segments, base.with_name(f"{job.name}_transcript.json"))
     if segments and rc["concept_sheet"]:
         prof = cfg.get("subject_profile") or {}
         concepts.build_sheet(segments, base.with_name(f"{job.name}_concept_review.md"),

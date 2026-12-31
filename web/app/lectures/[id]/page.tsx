@@ -1,23 +1,36 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { currentEmail } from "@/lib/auth";
+import { loadCandidates } from "@/lib/candidates";
 import { getLecture } from "@/lib/db";
-import { hms, kindColour, kindLabel } from "@/lib/format";
-import { getJson, signedGet } from "@/lib/s3";
-import { Live, Retry } from "./live";
-import { Review, type Det } from "./review";
+import { hms, statusText, when } from "@/lib/format";
+import { signedGet } from "@/lib/s3";
+import { subjectName } from "@/lib/subjects";
+import { loadClaims, loadTranscript } from "@/lib/transcript";
+import { Live, Reanalyse, Retry } from "./live";
+import { Workspace } from "./workspace";
 
 export const dynamic = "force-dynamic";
 
-const DOWNLOADS: [string, string, string][] = [
-  ["edited", "Edited video", "Final cut, ready to publish after review"],
-  ["edl", "EDL timeline", "Import into Resolve / Premiere to fine-tune the cuts"],
-  ["markers_csv", "Resolve markers", "Every flag as a timeline marker"],
-  ["flags_csv", "Flags (CSV)", "All detections in a spreadsheet"],
-  ["srt", "Subtitles (SRT)", "Transcript of the edited video"],
-  ["concepts", "Concept review", "Statements for the subject expert to check"],
-  ["report", "HTML report", "Stand-alone report"],
-  ["plan", "Plan (JSON)", "Machine-readable cut plan"],
+type Dl = [key: string, label: string, hint: string];
+const GROUPS: [string, Dl[]][] = [
+  ["Edited video", [
+    ["edited", "Edited video (MP4)", "Only the cuts you approved"],
+    ["edited_srt", "Subtitles for the edited video (SRT)", "Timed to the edited video"],
+    ["edited_txt", "Transcript of the edited video (TXT)", "Plain text with timestamps"],
+    ["final_edl", "Final timeline (EDL)", "The approved cuts, for Resolve / Premiere"],
+  ]],
+  ["Transcript of the full lecture", [
+    ["transcript_txt", "Transcript (TXT)", "Plain text with timestamps"],
+    ["srt", "Subtitles (SRT)", "Timed to the original recording"],
+  ]],
+  ["For editors and experts", [
+    ["edl", "Suggested timeline (EDL)", "Every suggested cut, before review"],
+    ["markers_csv", "Resolve markers (CSV)", "Every flag as a timeline marker"],
+    ["flags_csv", "All flags (CSV)", "Spreadsheet of everything found"],
+    ["concepts", "Content check sheet (MD)", "Statements for the subject expert"],
+    ["report", "HTML report", "Stand-alone report"],
+  ]],
 ];
 
 export default async function LecturePage({ params }: { params: Promise<{ id: string }> }) {
@@ -25,97 +38,144 @@ export default async function LecturePage({ params }: { params: Promise<{ id: st
   const [l, email] = await Promise.all([getLecture(id), currentEmail()]);
   if (!l) notFound();
 
+  const busy = l.status === "queued" || l.status === "running";
+  const analysed = !!l.outputs?.plan;
+  const canReanalyse = !!l.outputs?.plan && ["review", "done", "failed"].includes(l.status);
+  const pill = (
+    <div className="row gap-s">
+      {canReanalyse && <Reanalyse id={l.id} decided={Object.keys(l.decisions || {}).length} />}
+      <span className={`pill ${l.status}`}>{statusText(l.status, l.job)}</span>
+    </div>
+  );
   const head = (
-    <div className="row" style={{ marginBottom: 12 }}>
-      <div className="grow">
-        <Link href="/" className="small">← All lectures</Link>
-        <h2 style={{ margin: "4px 0" }}>{l.name}</h2>
-        <span className="small muted">
-          {l.parts.length} part{l.parts.length > 1 ? "s" : ""} · uploaded by {l.owner_email} ·{" "}
-          {new Date(l.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-        </span>
+    <div className="page-head">
+      <div>
+        <Link href="/" className="small back">← Lectures</Link>
+        <h1>{l.name}</h1>
+        <p className="small muted">
+          {subjectName(l.subject)} · {l.parts.length} part{l.parts.length > 1 ? "s" : ""} · {l.owner_email.split("@")[0]} · {when(l.created_at)}
+        </p>
       </div>
-      <span className={`pill ${l.status}`}>{l.status}</span>
+      {pill}
     </div>
   );
 
-  if (l.status !== "done") {
+  // Not analysed yet, or (re-)analysing: upload, waiting, analysing or a failed analysis.
+  if (!analysed || (l.job === "analyse" && (busy || l.status === "failed"))) {
     return (
-      <div className="card">
+      <>
         {head}
-        {l.status === "failed" ? (
-          <>
-            <p className="error">{l.error || "Processing failed."}</p>
-            <Retry id={l.id} />
-          </>
-        ) : l.status === "uploading" ? (
-          <p className="muted">
-            Upload not finished. {l.owner_email === email ? "If the upload tab was closed, create the lecture again." : ""}
-          </p>
-        ) : (
-          <Live id={l.id} initial={{ status: l.status, progress: l.progress }} />
-        )}
-      </div>
+        <div className="card narrow-ish">
+          {l.status === "failed" ? (
+            <>
+              <p className="strong">The analysis stopped.</p>
+              <p className="error small">{l.error || "Processing failed."}</p>
+              <Retry id={l.id} />
+            </>
+          ) : l.status === "uploading" ? (
+            <p className="muted">
+              The upload has not finished.{l.owner_email === email ? " If the upload tab was closed, add the lecture again." : ""}
+            </p>
+          ) : (
+            <Live id={l.id} initial={{ status: l.status, job: l.job, progress: l.progress }} />
+          )}
+        </div>
+      </>
     );
   }
 
   const out = l.outputs || {};
-  const [proxyUrl, plan, links] = await Promise.all([
-    out.proxy ? signedGet(out.proxy) : Promise.resolve(null),
-    out.plan ? getJson<{ detections: Det[]; cuts: { start: number; end: number }[] }>(out.plan) : Promise.resolve(null),
-    Promise.all(
-      DOWNLOADS.filter(([k]) => out[k]).map(async ([k, label, hint]) => ({
-        k, label, hint, url: await signedGet(out[k], out[k].split("/").pop()),
-      })),
-    ),
-  ]);
   const s = l.summary!;
+  // Only a video made from approved cuts counts; lectures from before the review
+  // step have an automatic edit, which is not offered.
+  const final = s.final;
+  const shownGroups = final ? GROUPS : GROUPS.slice(1);
+  const [src, candidates, lines, claims, groups] = await Promise.all([
+    out.proxy ? signedGet(out.proxy) : Promise.resolve(null),
+    loadCandidates(l),
+    loadTranscript(l),
+    loadClaims(l),
+    Promise.all(shownGroups.map(async ([title, items]) => ({
+      title,
+      items: await Promise.all(items.filter(([k]) => out[k]).map(async ([k, label, hint]) => ({
+        k, label, hint, url: await signedGet(out[k], out[k].split("/").pop()),
+      }))),
+    }))),
+  ]);
+  const renderJob = l.job === "render";
+  const canDecide = !busy && (l.status === "review" || l.status === "done" || (l.status === "failed" && renderJob));
+  const suggested = candidates.filter((c) => c.suggested).length;
+  const edited = final ? groups[0].items.find((d) => d.k === "edited") : undefined;
 
   return (
     <>
-      <div className="card">
-        {head}
-        <div className="stats">
-          <div className="stat"><div className="small muted">Source</div><div className="v">{hms(s.total_seconds)}</div></div>
-          <div className="stat"><div className="small muted">Edited</div><div className="v">{hms(s.kept_seconds)}</div></div>
-          <div className="stat"><div className="small muted">Removed</div><div className="v">{hms(s.removed_seconds)} <span className="small muted">({s.removed_pct.toFixed(1)}%)</span></div></div>
-          <div className="stat"><div className="small muted">Cuts</div><div className="v">{s.num_cuts}</div></div>
-        </div>
-        {s.over_budget && (
-          <p className="error small">The plan hit the removal limit, so some suggested cuts were skipped. Check the review list.</p>
-        )}
-        <table style={{ marginTop: 14 }}>
-          <thead><tr><th>Found</th><th>Count</th><th>Time</th><th>Action</th></tr></thead>
-          <tbody>
-            {Object.entries(s.by_kind).sort((a, b) => b[1].seconds - a[1].seconds).map(([k, v]) => (
-              <tr key={k}>
-                <td><span className="swatch" style={{ background: kindColour(k) }} />{kindLabel(k)}</td>
-                <td>{v.count}</td>
-                <td>{v.seconds.toFixed(1)} s</td>
-                <td className="small">{v.action}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {head}
 
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Review</h3>
-        {proxyUrl && plan ? (
-          <Review src={proxyUrl} detections={plan.detections} cuts={plan.cuts} total={s.total_seconds} />
+      <div className="stats">
+        <div className="stat"><span>Recording</span><b>{hms(s.total_seconds)}</b></div>
+        <div className="stat"><span>Suggested cuts</span><b>{suggested}</b><em>{hms(s.removed_seconds)} in total</em></div>
+        <div className="stat"><span>Flags to check</span><b>{candidates.length - suggested}</b><em>retakes, fillers, off-screen</em></div>
+        {final ? (
+          <div className="stat accent"><span>Edited video</span><b>{hms(final.kept_seconds)}</b><em>{final.cuts} cuts · {hms(final.removed_seconds)} removed</em></div>
         ) : (
-          <p className="muted">Preview not available for this lecture.</p>
+          <div className="stat"><span>Edited video</span><b>–</b><em>made after your review</em></div>
         )}
       </div>
 
+      {busy && renderJob && (
+        <div className="card"><Live id={l.id} initial={{ status: l.status, job: l.job, progress: l.progress }} /></div>
+      )}
+      {l.status === "failed" && renderJob && (
+        <div className="notice bad">
+          <div className="strong">Making the edited video failed.</div>
+          <div className="small">{l.error}</div>
+          <Retry id={l.id} />
+        </div>
+      )}
+      {(l.status === "review" || (l.status === "done" && !final)) && (
+        <div className="notice info">
+          Nothing is cut yet. Listen to each suggestion and choose <b>Cut it</b> or <b>Keep it</b>, then make the edited video.
+          Anything you leave undecided stays in.
+        </div>
+      )}
+      {l.status === "done" && edited && (
+        <div className="notice ok row">
+          <span className="grow">The edited video is ready. Change any decision below and make it again if needed.</span>
+          <a className="btn" href={edited.url}>Download edited video</a>
+        </div>
+      )}
+      {s.over_budget && (
+        <p className="error small">The analysis hit the removal limit, so some suggestions were left out.</p>
+      )}
+
+      <Workspace
+        id={l.id}
+        src={src}
+        total={s.total_seconds}
+        candidates={candidates}
+        decisions={l.decisions || {}}
+        lines={lines}
+        claims={claims}
+        canDecide={canDecide}
+        rendering={busy && renderJob}
+        rendered={!!final}
+      />
+
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>Downloads</h3>
+        <h2>Downloads</h2>
         <p className="small muted">Links stay valid for 6 hours; reload the page for fresh ones.</p>
-        <ul className="files">
-          {links.map((d) => (
-            <li key={d.k}><a href={d.url}>{d.label}</a> <span className="small muted">– {d.hint}</span></li>
+        <div className="downloads">
+          {groups.filter((g) => g.items.length).map((g) => (
+            <div key={g.title}>
+              <h3>{g.title}</h3>
+              <ul>
+                {g.items.map((d) => (
+                  <li key={d.k}><a href={d.url}>{d.label}</a><span className="small muted">{d.hint}</span></li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       </div>
     </>
   );

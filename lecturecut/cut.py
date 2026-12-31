@@ -49,23 +49,27 @@ def _source_video_bitrate(src: Path) -> int:
     return int(total) if total.isdigit() else 0
 
 
-def _cap_args(src: Path) -> list[str]:
-    """Constant quality, but never more than 1.5x the source bitrate: re-encoding a
-    phone/camera file at high quality otherwise makes it 3-4x bigger with no gain
-    (and fills the worker's scratch disk)."""
+CAP_FACTOR = 1.1          # peak allowed over the source's average bitrate
+MIN_TARGET = 1_500_000    # never starve a low-bitrate source below this
+
+
+def _bitrate_target(src: Path) -> int:
+    """The source's own video bitrate (bit/s), or 0 if unknown. The edit is the
+    same picture minus a few seconds, so it should be about the same size: the
+    first trial came out 1.65 GB from a 1.13 GB source with a 1.5x cap."""
     br = _source_video_bitrate(src)
-    if br <= 0:
-        return []
-    cap = max(int(br * 1.5), 2_000_000)
-    return ["-maxrate", str(cap), "-bufsize", str(cap * 2)]
+    return max(br, MIN_TARGET) if br > 0 else 0
 
 
-def _encoder_args(encoder: str, cq: int, cap: list[str] | None = None) -> tuple[str, list[str]]:
-    cap = cap or []
+def _encoder_args(encoder: str, cq: int, target: int = 0) -> tuple[str, list[str]]:
+    """Quality-driven (cq/crf), capped near the source bitrate when it is known."""
+    cap = int(target * CAP_FACTOR)
     if encoder.endswith("nvenc"):
-        return encoder, ["-preset", "p5", "-rc", "vbr", "-cq", str(cq), "-b:v", "0", *cap]
+        rate = ["-b:v", str(target), "-maxrate", str(cap), "-bufsize", str(cap * 2)] if target else ["-b:v", "0"]
+        return encoder, ["-preset", "p5", "-rc", "vbr", "-cq", str(cq), *rate]
     if encoder in ("libx264", "libx265"):
-        return encoder, ["-preset", "veryfast", "-crf", str(cq), *cap]
+        rate = ["-maxrate", str(cap), "-bufsize", str(cap * 2)] if target else []
+        return encoder, ["-preset", "veryfast", "-crf", str(cq), *rate]
     return encoder, []
 
 
@@ -91,8 +95,8 @@ def render(
     for old in segdir.glob("seg_*.mp4"):
         old.unlink()
 
-    cap = _cap_args(src)
-    enc, extra = _encoder_args(encoder, cq, cap)
+    target = _bitrate_target(src)
+    enc, extra = _encoder_args(encoder, cq, target)
     paths: list[Path] = []
     for i, (a, b) in enumerate(plan.keeps):
         dst = segdir / f"seg_{i:05d}.mp4"
@@ -101,7 +105,7 @@ def render(
         except RuntimeError:
             if enc != "libx264":
                 log.warning("%s failed on segment %d; switching to libx264", enc, i)
-                enc, extra = _encoder_args("libx264", cq, cap)
+                enc, extra = _encoder_args("libx264", cq, target)
                 _encode_segment(src, a, b, dst, encoder=enc, cq=cq, fade=fade, extra=extra)
             else:
                 raise

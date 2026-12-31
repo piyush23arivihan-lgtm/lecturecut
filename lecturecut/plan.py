@@ -38,6 +38,34 @@ class CutPlan:
     def kept(self) -> float:
         return sum(b - a for a, b in self.keeps)
 
+    def candidates(self) -> list[dict]:
+        """What the user approves or rejects in the web app. Each planned cut
+        is one suggested candidate (with the detections behind it); each
+        review-only flag (retake, filler, off-screen...) is a candidate that is
+        not suggested. Nothing is cut until the user approves it."""
+        dets = sorted(self.detections, key=lambda d: d.start)
+        rows: list[dict] = []
+        for a, b in self.cuts:
+            why = [d for d in dets if d.action == "cut" and d.start < b and d.end > a]
+            rows.append({
+                "start": round(a, 3), "end": round(b, 3), "suggested": True,
+                "kinds": sorted({d.kind for d in why}) or ["other"],
+                "label": ", ".join(dict.fromkeys(d.label for d in why if d.label))[:200],
+                "confidence": round(max((d.confidence for d in why), default=0.0), 3),
+                "text": next((d.text for d in why if d.text), "")[:300],
+            })
+        for d in dets:
+            if d.action == "review":
+                rows.append({
+                    "start": round(d.start, 3), "end": round(d.end, 3), "suggested": False,
+                    "kinds": [d.kind], "label": d.label[:200],
+                    "confidence": round(d.confidence, 3), "text": d.text[:300],
+                })
+        rows.sort(key=lambda r: (r["start"], r["end"]))
+        for i, r in enumerate(rows, 1):
+            r["id"] = f"c{i:03d}"
+        return rows
+
     def summary(self) -> dict:
         by_kind: dict[str, dict] = {}
         for d in self.detections:
@@ -101,21 +129,55 @@ def _subtract(span: tuple[float, float], blocks: list[tuple[float, float]]) -> l
     return [(a, b) for a, b in out if b - a > 1e-6]
 
 
+WORD_KINDS = ("profanity", "filler", "retake")
+
+
+def _join_quiet_gaps(
+    cuts: list[tuple[float, float]], speech: list[tuple[float, float]], *, max_gap: float,
+) -> list[tuple[float, float]]:
+    """Two cuts with a short, speech-free keep between them become one cut.
+    Three jumps inside four seconds of a coughing fit look worse than one."""
+    if not cuts or max_gap <= 0 or not speech:
+        return cuts
+    out = [cuts[0]]
+    for a, b in cuts[1:]:
+        pa, pb = out[-1]
+        gap = a - pb
+        if gap <= max_gap and not any(x < a and y > pb for x, y in speech):
+            out[-1] = (pa, b)
+        else:
+            out.append((a, b))
+    return out
+
+
 def build_plan(
     detections: list[Detection],
     *,
     total: float,
     silences: list[tuple[float, float]],
     segments: list[Segment] | None = None,
+    speech_spans: list[tuple[float, float]] | None = None,
     snap_radius: float = 0.35,
     min_cut: float = 0.15,
+    min_event_cut: float = 0.6,
+    speech_pad: float = 0.12,
     merge_gap: float = 0.30,
+    join_quiet_gap: float = 1.5,
     protect_speech: bool = True,
     max_removed_pct: float = 35.0,
     min_keep: float = 0.40,
 ) -> CutPlan:
+    """`speech_spans` (from the VAD) and confident Whisper words together mark
+    talking that no sound-event, pause or off-screen cut may touch. What is left
+    of such a cut after removing speech is kept piece by piece, and a piece
+    shorter than `min_event_cut` is dropped: a 0.2 s cut saves nothing and shows
+    as a jump in the picture."""
     silences = merge_intervals(silences)
-    speech = _confident_speech(segments) if (protect_speech and segments) else []
+    speech: list[tuple[float, float]] = []
+    if protect_speech:
+        spans = _confident_speech(segments) if segments else []
+        spans += [(max(0.0, a - speech_pad), b + speech_pad) for a, b in (speech_spans or [])]
+        speech = merge_intervals(spans)
 
     raw: list[tuple[float, float]] = []
     skipped: list[Detection] = []
@@ -132,23 +194,28 @@ def build_plan(
 
         # word-level detections are already tight; snapping would eat neighbours.
         # Retakes are speech by definition, so speech protection must not undo them.
-        if d.kind not in ("profanity", "filler", "retake"):
-            a = _snap(a, silences, snap_radius, prefer="start")
-            b = _snap(b, silences, snap_radius, prefer="end")
-            if speech:
-                pieces = _subtract((a, b), speech)
-                if not pieces:
-                    skipped.append(d)
-                    continue
-                a, b = min(p[0] for p in pieces), max(p[1] for p in pieces)
+        if d.kind in WORD_KINDS:
+            if b - a < min_cut:
+                skipped.append(d)
+                continue
+            raw.append((a, b))
+            accepted.append(d)
+            continue
 
-        if b - a < min_cut:
+        a = _snap(a, silences, snap_radius, prefer="start")
+        b = _snap(b, silences, snap_radius, prefer="end")
+        # Each speech-free piece stands alone: re-spanning them would put the
+        # words in between straight back into the cut.
+        pieces = _subtract((a, b), speech) if speech else [(a, b)]
+        pieces = [p for p in pieces if p[1] - p[0] >= max(min_cut, min_event_cut)]
+        if not pieces:
             skipped.append(d)
             continue
-        raw.append((a, b))
+        raw.extend(pieces)
         accepted.append(d)
 
     cuts = merge_intervals(raw, gap=merge_gap)
+    cuts = _join_quiet_gaps(cuts, speech, max_gap=join_quiet_gap)
     keeps = invert_intervals(cuts, total)
 
     # Drop keep-slivers too short to be watchable, folding them into the cut.
@@ -169,3 +236,12 @@ def build_plan(
         )
     log.info("plan: %d cuts, %.1f%% removed", len(cuts), pct)
     return plan
+
+
+def plan_from_cuts(cuts: list[tuple[float, float]], *, total: float, min_keep: float = 0.40) -> CutPlan:
+    """The final plan from the cuts a user approved: no detection, snapping or
+    speech logic, only the user's spans, tidied so no unwatchable sliver is left."""
+    spans = [(max(0.0, a), min(total, b)) for a, b in cuts if b > a]
+    merged = merge_intervals(spans)
+    keeps = [(a, b) for a, b in invert_intervals(merged, total) if b - a >= min_keep]
+    return CutPlan(total=total, cuts=invert_intervals(keeps, total), keeps=keeps, detections=[])

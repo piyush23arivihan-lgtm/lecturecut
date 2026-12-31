@@ -15,9 +15,9 @@ export function LoginForm({ callbackUrl, google }: { callbackUrl: string; google
           await signIn("credentials", { email: f.get("email"), password: f.get("password"), callbackUrl });
           setBusy(false);
         }}
-        style={{ display: "flex", flexDirection: "column", gap: 10 }}
+        className="stack"
       >
-        <label className="field">Email<input type="text" name="email" autoComplete="username" required /></label>
+        <label className="field">Email<input type="email" name="email" autoComplete="username" required autoFocus /></label>
         <label className="field">Password<input type="password" name="password" autoComplete="current-password" required /></label>
         <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>

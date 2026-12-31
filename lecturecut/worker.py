@@ -4,8 +4,10 @@ The web app (Vercel) only takes uploads and shows results; the heavy pipeline
 runs here, on any machine with a GPU. The worker asks the web app for work, so
 it needs no public IP and can sit behind an office firewall:
 
-    claim job -> download parts from S3 -> process() -> browser proxy
-              -> upload outputs to S3 -> report done
+    analyse: claim -> download parts -> process() (no render) -> browser proxy
+             -> upload plan, transcript, preview -> lecture waits for review
+    render:  claim -> download source -> cut only the user-approved spans
+             -> upload edited video + edited subtitles -> done
 
 Environment:
     LECTURECUT_APP_URL      https://your-app.vercel.app
@@ -128,6 +130,116 @@ def make_proxy(src: Path, out: Path, encoder: str) -> Path:
     return out
 
 
+TYPES = {".mp4": "video/mp4", ".json": "application/json", ".html": "text/html", ".csv": "text/csv",
+         ".edl": "text/plain", ".srt": "text/plain", ".txt": "text/plain", ".md": "text/markdown"}
+
+
+def _upload(s3, bucket: str, jid: str, files: dict[str, Path], progress) -> dict[str, str]:
+    progress({"stage": "upload", "label": "Uploading results", "status": "running"}, force=True)
+    prefix = f"lectures/{jid}/out/"
+    outputs: dict[str, str] = {}
+    for kind, path in files.items():
+        if path.exists():
+            key = prefix + path.name
+            s3.upload_file(str(path), bucket, key,
+                           ExtraArgs={"ContentType": TYPES.get(path.suffix, "application/octet-stream")})
+            outputs[kind] = key
+    return outputs
+
+
+def _download_parts(job: dict, s3, bucket: str, src_dir: Path, progress) -> list[Path]:
+    parts: list[Path] = []
+    for i, key in enumerate(job["parts"]):
+        dest = src_dir / f"{i:02d}_{_safe(Path(key).name)}"
+        progress({"stage": "download", "label": f"Downloading part {i + 1} of {len(job['parts'])}",
+                  "status": "running"}, force=True)
+        if not dest.exists():
+            s3.download_file(bucket, key, str(dest))
+        parts.append(dest)
+    return parts
+
+
+def _analyse(job: dict, s3, bucket: str, cfg: dict, work: Path, name: str, progress) -> dict:
+    """Step 1: find what could be cut, transcribe, make the preview. No video is
+    rendered here: every cut waits for the user's approval in the web app."""
+    src_dir, out_dir = work / "src", work / "out"
+    parts = _download_parts(job, s3, bucket, src_dir, progress)
+    cfg["render"]["enabled"] = False
+    summary = process(Job(name=name, parts=parts, outdir=out_dir), cfg, on_event=progress)
+
+    jwork = out_dir / ".work" / name
+    state = json.loads((jwork / "state.json").read_text(encoding="utf-8"))
+    merged = Path(state["files"]["merged"])
+    progress({"stage": "proxy", "label": "Making the browser preview", "status": "running"}, force=True)
+    proxy = make_proxy(merged, work / "proxy.mp4", cfg["encoder"])
+
+    files = {
+        "proxy": proxy,
+        "plan": out_dir / f"{name}_plan.json",
+        "report": out_dir / f"{name}_report.html",
+        "flags_csv": out_dir / f"{name}_flags.csv",
+        "markers_csv": out_dir / f"{name}_markers.csv",
+        "edl": out_dir / f"{name}.edl",
+        "srt": out_dir / f"{name}.srt",
+        "transcript_txt": out_dir / f"{name}_transcript.txt",
+        "transcript": out_dir / f"{name}_transcript.json",
+        "words": jwork / "transcript.json",
+        "concepts": out_dir / f"{name}_concept_review.md",
+    }
+    if len(parts) > 1:
+        # The render step must not re-join the parts: keep the joined source.
+        files["source"] = merged.rename(merged.with_name(f"{name}_source.mp4"))
+    if files["words"].exists():
+        files["words"] = files["words"].rename(files["words"].with_name(f"{name}_words.json"))
+    summary.pop("outputs", None)
+    return {"summary": summary, "outputs": _upload(s3, bucket, job["id"], files, progress)}
+
+
+def _render(job: dict, s3, bucket: str, cfg: dict, work: Path, name: str, progress) -> dict:
+    """Step 2: cut exactly the spans the user approved, nothing else."""
+    from . import cut, report, transcribe
+    from .plan import plan_from_cuts
+    from .util import duration_of
+
+    outputs = job.get("outputs") or {}
+    src_dir, out_dir = work / "src", work / "out"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if outputs.get("source"):
+        progress({"stage": "download", "label": "Downloading the lecture", "status": "running"}, force=True)
+        src = src_dir / "source.mp4"
+        s3.download_file(bucket, outputs["source"], str(src))
+    else:
+        src = _download_parts(job, s3, bucket, src_dir, progress)[0]
+
+    cuts = [(float(a), float(b)) for a, b in (job.get("render_cuts") or [])]
+    plan = plan_from_cuts(cuts, total=duration_of(src), min_keep=cfg["plan"]["min_keep"])
+    edited = out_dir / f"{name}_edited.mp4"
+    progress({"stage": "render", "label": f"Making the edited video ({len(plan.cuts)} cuts)", "status": "running"},
+             force=True)
+    cut.render(src, plan, edited, work, encoder=cfg["encoder"], cq=cfg["cq"], fade=cfg["render"]["fade"])
+
+    files = {"edited": edited}
+    report.write_edl(plan, out_dir / f"{name}_final.edl", title=name, fps=cfg["report"]["fps"])
+    files["final_edl"] = out_dir / f"{name}_final.edl"
+    if outputs.get("words"):
+        words = work / "words.json"
+        s3.download_file(bucket, outputs["words"], str(words))
+        segs = transcribe.to_edited_timeline(transcribe.load(words), plan.cuts)
+        transcribe.write_srt(segs, out_dir / f"{name}_edited.srt")
+        transcribe.write_txt(segs, out_dir / f"{name}_edited_transcript.txt", title=f"{name} (edited)")
+        files["edited_srt"] = out_dir / f"{name}_edited.srt"
+        files["edited_txt"] = out_dir / f"{name}_edited_transcript.txt"
+    final = {
+        "cuts": len(plan.cuts),
+        "removed_seconds": round(plan.removed, 2),
+        "kept_seconds": round(plan.kept, 2),
+        "removed_pct": round(100.0 * plan.removed / plan.total, 2) if plan.total else 0.0,
+    }
+    return {"final": final, "outputs": _upload(s3, bucket, job["id"], files, progress)}
+
+
+
 def run_job(api: Api, s3, bucket: str, job: dict, base_cfg: dict, work_root: Path) -> None:
     jid = job["id"]
     name = _safe(job.get("name") or jid)
@@ -159,47 +271,12 @@ def run_job(api: Api, s3, bucket: str, job: dict, base_cfg: dict, work_root: Pat
     threading.Thread(target=heartbeat, daemon=True).start()
 
     try:
-        parts: list[Path] = []
-        for i, key in enumerate(job["parts"]):
-            dest = src_dir / f"{i:02d}_{_safe(Path(key).name)}"
-            progress({"stage": "download", "label": f"Downloading part {i + 1} of {len(job['parts'])}",
-                      "status": "running"}, force=True)
-            if not dest.exists():
-                s3.download_file(bucket, key, str(dest))
-            parts.append(dest)
-
         cfg = job_config(base_cfg, job.get("options") or {})
-        summary = process(Job(name=name, parts=parts, outdir=out_dir), cfg, on_event=progress)
-
-        state = json.loads((out_dir / ".work" / name / "state.json").read_text(encoding="utf-8"))
-        merged = Path(state["files"]["merged"])
-        progress({"stage": "proxy", "label": "Making the browser preview", "status": "running"}, force=True)
-        proxy = make_proxy(merged, work / "proxy.mp4", cfg["encoder"])
-
-        progress({"stage": "upload", "label": "Uploading results", "status": "running"}, force=True)
-        prefix = f"lectures/{jid}/out/"
-        outputs: dict[str, str] = {}
-        files = {
-            "proxy": proxy,
-            "edited": out_dir / f"{name}_edited.mp4",
-            "plan": out_dir / f"{name}_plan.json",
-            "report": out_dir / f"{name}_report.html",
-            "flags_csv": out_dir / f"{name}_flags.csv",
-            "markers_csv": out_dir / f"{name}_markers.csv",
-            "edl": out_dir / f"{name}.edl",
-            "srt": out_dir / f"{name}.srt",
-            "concepts": out_dir / f"{name}_concept_review.md",
-        }
-        types = {".mp4": "video/mp4", ".json": "application/json", ".html": "text/html",
-                 ".csv": "text/csv", ".edl": "text/plain", ".srt": "text/plain", ".md": "text/markdown"}
-        for kind, path in files.items():
-            if path.exists():
-                key = prefix + path.name
-                s3.upload_file(str(path), bucket, key,
-                               ExtraArgs={"ContentType": types.get(path.suffix, "application/octet-stream")})
-                outputs[kind] = key
-
-        api.post(f"/api/worker/jobs/{jid}", {"type": "done", "summary": summary, "outputs": outputs})
+        if job.get("job") == "render":
+            result = _render(job, s3, bucket, cfg, work, name, progress)
+        else:
+            result = _analyse(job, s3, bucket, cfg, work, name, progress)
+        api.post(f"/api/worker/jobs/{jid}", {"type": "done", "job": job.get("job") or "analyse", **result})
         log.info("[%s] done", jid)
     except Exception as exc:
         log.exception("[%s] failed", jid)

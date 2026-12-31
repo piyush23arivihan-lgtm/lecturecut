@@ -27,7 +27,7 @@ export async function POST(req: Request) {
          order by created_at
          limit 1
          for update skip locked)
-      returning id, name, parts, options`,
+      returning id, name, parts, options, job, render_cuts, outputs`,
     [String(worker || "worker").slice(0, 80)],
   );
   if (!rows.length) return new NextResponse(null, { status: 204 });

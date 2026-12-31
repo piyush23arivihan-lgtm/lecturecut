@@ -118,20 +118,25 @@ export default function NewLecture() {
 
   const gb = (n: number) => (n / 1024 ** 3).toFixed(2) + " GB";
   return (
-    <div className="card">
-      <h2 style={{ marginTop: 0 }}>New lecture</h2>
-      <label className="field" style={{ marginBottom: 14 }}>
+    <div className="card" style={{ maxWidth: 860 }}>
+      <h1>New lecture</h1>
+      <p className="muted small" style={{ marginBottom: 16 }}>
+        Upload all camera files of one lecture. You get suggested cuts and a transcript to review; nothing is cut until you approve it.
+      </p>
+      <div className="form-grid" style={{ marginBottom: 16 }}>
+      <label className="field">
         Name
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Hydrocarbon L3 – Mohit sir" disabled={busy} />
       </label>
 
-      <label className="field" style={{ marginBottom: 14 }}>
+      <label className="field">
         Subject
         <select value={subject} onChange={(e) => setSubject(e.target.value)} disabled={busy} required>
           <option value="">Choose…</option>
           {SUBJECTS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </label>
+      </div>
 
       <div
         className={`drop ${over ? "over" : ""}`}
@@ -139,15 +144,16 @@ export default function NewLecture() {
         onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files); }}
       >
-        Drop the raw camera files here (all parts of one lecture), or{" "}
-        <label style={{ color: "var(--accent)", cursor: "pointer" }}>
+        <span className="big">Drop the camera files here</span>
+        all parts of one lecture, in any order, or{" "}
+        <label style={{ color: "var(--accent)", cursor: "pointer", fontWeight: 600 }}>
           choose files
           <input type="file" multiple accept="video/*,.mts,.m2ts" hidden disabled={busy} onChange={(e) => add(e.target.files)} />
         </label>
       </div>
 
       {files.length > 0 && (
-        <table style={{ marginTop: 12 }}>
+        <div className="files-table"><table>
           <thead><tr><th>#</th><th>Part (play order)</th><th>Size</th><th></th></tr></thead>
           <tbody>
             {files.map((f, i) => (
@@ -155,27 +161,27 @@ export default function NewLecture() {
                 <td>{i + 1}</td>
                 <td>{f.name}</td>
                 <td>{gb(f.size)}</td>
-                <td className="row" style={{ gap: 4 }}>
-                  <button className="secondary" disabled={busy} onClick={() => move(i, -1)}>↑</button>
-                  <button className="secondary" disabled={busy} onClick={() => move(i, 1)}>↓</button>
-                  <button className="secondary" disabled={busy} onClick={() => setFiles(files.filter((_, k) => k !== i))}>✕</button>
+                <td className="actions">
+                  <button className="ghost small" title="Move up" disabled={busy} onClick={() => move(i, -1)}>↑</button>
+                  <button className="ghost small" title="Move down" disabled={busy} onClick={() => move(i, 1)}>↓</button>
+                  <button className="ghost small danger" title="Remove" disabled={busy} onClick={() => setFiles(files.filter((_, k) => k !== i))}>✕</button>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
 
-      <p><a href="#" onClick={(e) => { e.preventDefault(); setAdv(!adv); }}>{adv ? "Hide" : "Show"} settings</a></p>
-      {adv && (
-        <div className="row" style={{ alignItems: "flex-end", marginBottom: 14 }}>
+      <details className="adv" open={adv} onToggle={(e) => setAdv((e.target as HTMLDetailsElement).open)}>
+        <summary>Advanced settings</summary>
+        <div className="form-grid" style={{ marginBottom: 14 }}>
           <label className="field">Cut pauses longer than (s)
             <input type="number" step="0.5" min="0.5" max="60" placeholder="subject default" value={opts.pause} onChange={(e) => setOpts({ ...opts, pause: e.target.value === "" ? "" : +e.target.value })} />
           </label>
           <label className="field">Silence below (dB)
             <input type="number" step="1" min="-70" max="-10" value={opts.noiseDb} onChange={(e) => setOpts({ ...opts, noiseDb: +e.target.value })} />
           </label>
-          <label className="field">Never remove more than (%)
+          <label className="field">Suggest at most (% of the lecture)
             <input type="number" step="1" min="1" max="90" value={opts.maxRemoved} onChange={(e) => setOpts({ ...opts, maxRemoved: +e.target.value })} />
           </label>
           <label className="field">Speech model
@@ -186,10 +192,10 @@ export default function NewLecture() {
               <option value="large-v3">large-v3 (best)</option>
             </select>
           </label>
-          <label className="row small"><input type="checkbox" checked={opts.retakes} onChange={(e) => setOpts({ ...opts, retakes: e.target.checked })} /> Cut retakes</label>
-          <label className="row small"><input type="checkbox" checked={opts.cutFillers} onChange={(e) => setOpts({ ...opts, cutFillers: e.target.checked })} /> Cut filler words</label>
+          <label className="row small"><input type="checkbox" checked={opts.retakes} onChange={(e) => setOpts({ ...opts, retakes: e.target.checked })} /> Look for retakes</label>
+          <label className="row small"><input type="checkbox" checked={opts.cutFillers} onChange={(e) => setOpts({ ...opts, cutFillers: e.target.checked })} /> Suggest cutting filler words</label>
         </div>
-      )}
+      </details>
 
       {prog && (
         <div style={{ marginBottom: 12 }}>
@@ -199,7 +205,7 @@ export default function NewLecture() {
       )}
       {err && <p className="error">{err}</p>}
       <div className="row">
-        <button disabled={busy || !files.length || !name.trim() || !subject} onClick={submit}>{busy ? "Uploading…" : "Upload and process"}</button>
+        <button disabled={busy || !files.length || !name.trim() || !subject} onClick={submit}>{busy ? "Uploading…" : "Upload and analyse"}</button>
         {busy && <button className="secondary" onClick={() => abort.current?.abort()}>Cancel</button>}
       </div>
     </div>

@@ -16,6 +16,10 @@ DEFAULTS: dict[str, Any] = {
         "leave": 0.45,
         "head_tail_grace": 2.0,
     },
+    "speech": {
+        "enabled": True,       # VAD guard: no event/pause cut may touch talking
+        "threshold": 0.5,
+    },
     "events": {
         "enabled": True,
         "window": 2.0,
@@ -63,7 +67,10 @@ DEFAULTS: dict[str, Any] = {
     "plan": {
         "snap_radius": 0.35,
         "min_cut": 0.15,
+        "min_event_cut": 0.6,  # speech-free piece of an event cut shorter than this is left in
+        "speech_pad": 0.12,    # margin kept around VAD speech
         "merge_gap": 0.30,
+        "join_quiet_gap": 1.5,  # two cuts with a speech-free keep up to this long become one
         "protect_speech": True,
         "max_removed_pct": 35.0,
         "min_keep": 0.40,

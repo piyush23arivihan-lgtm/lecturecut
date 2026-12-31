@@ -16,6 +16,8 @@ export async function POST(req: Request, { params }: Ctx) {
     event?: Record<string, unknown>;
     summary?: Record<string, unknown>;
     outputs?: Record<string, string>;
+    final?: Record<string, unknown>;
+    job?: string;
     error?: string;
   } | null;
   if (!b) return NextResponse.json({ error: "bad body" }, { status: 400 });
@@ -38,11 +40,24 @@ export async function POST(req: Request, { params }: Ctx) {
       const outputs = Object.fromEntries(
         Object.entries(b.outputs || {}).filter(([, k]) => typeof k === "string" && k.startsWith(prefix)),
       );
-      await q(
-        `update lectures set status = 'done', summary = $2, outputs = $3, progress = null,
-                error = null, updated_at = now() where id = $1 and status = 'running'`,
-        [id, JSON.stringify(b.summary || {}), JSON.stringify(outputs)],
-      );
+      if (b.job === "render") {
+        // Edited video made from the approved cuts: add its files, keep the analysis.
+        await q(
+          `update lectures set status = 'done', outputs = coalesce(outputs, '{}'::jsonb) || $2::jsonb,
+                  summary = jsonb_set(coalesce(summary, '{}'::jsonb), '{final}', $3::jsonb),
+                  progress = null, error = null, updated_at = now()
+            where id = $1 and status = 'running' and job = 'render'`,
+          [id, JSON.stringify(outputs), JSON.stringify(b.final || {})],
+        );
+      } else {
+        // Analysis done: nothing is cut until someone approves the cuts.
+        await q(
+          `update lectures set status = 'review', summary = $2, outputs = $3, decisions = '{}'::jsonb,
+                  render_cuts = null, progress = null, error = null, updated_at = now()
+            where id = $1 and status = 'running' and job = 'analyse'`,
+          [id, JSON.stringify(b.summary || {}), JSON.stringify(outputs)],
+        );
+      }
       break;
     }
     case "failed":

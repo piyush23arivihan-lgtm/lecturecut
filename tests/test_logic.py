@@ -264,5 +264,52 @@ check("edl keeps -> cuts", ev.read_truth_edl(edl, 100.0) == [(10.0, 20.0)])
 md2 = ev.to_markdown(r, "T")
 check("report has precision and misses", "Precision" in md2 and "missed by lecturecut" in md2)
 
+print("\n[speech guard (trial fixes)]")
+from lecturecut.plan import plan_from_cuts
+from lecturecut import transcribe as _tr
+# A drink detection 10-16 s with talking 11.5-14 s in the middle: the old planner
+# cut both speech-free ends and re-spanned the words between them back in.
+g = build_plan([Detection(10.0, 16.0, "drink", "drink", 0.7)], total=60.0, silences=[],
+               speech_spans=[(11.5, 14.0)], speech_pad=0.1, join_quiet_gap=0)
+check("words between speech-free pieces stay", all(not (a < 13.0 < b) for a, b in g.cuts), g.cuts)
+check("each speech-free piece cut on its own", len(g.cuts) == 2, g.cuts)
+g2 = build_plan([Detection(10.0, 12.2, "cough", "cough", 0.5)], total=60.0, silences=[],
+                speech_spans=[(10.3, 11.95)], speech_pad=0.1)
+check("sliver cuts under min_event_cut dropped", g2.cuts == [], g2.cuts)
+check("dropped detection is skipped, not cut", len(g2.skipped) == 1)
+g3 = build_plan([Detection(10.0, 11.0, "cough", "cough"), Detection(11.8, 13.0, "cough", "cough")],
+                total=60.0, silences=[], speech_spans=[(30.0, 40.0)], merge_gap=0.1)
+check("quiet gap between cuts joined", g3.cuts == [(10.0, 13.0)], g3.cuts)
+g4 = build_plan([Detection(10.0, 11.0, "cough", "cough"), Detection(11.8, 13.0, "cough", "cough")],
+                total=60.0, silences=[], speech_spans=[(11.3, 11.6)], speech_pad=0.0, merge_gap=0.1)
+check("gap with speech not joined", len(g4.cuts) == 2, g4.cuts)
+g5 = build_plan([Detection(0.0, 2.0, "drink", "drink")], total=60.0, silences=[],
+                speech_spans=[(0.0, 2.0)])
+check("event inside continuous speech never cut", g5.cuts == [], g5.cuts)
+
+print("\n[review candidates]")
+cp = build_plan([Detection(10.0, 12.0, "cough", "cough", 0.8),
+                 Detection(30.0, 40.0, "retake", "said again", 0.8, action="review", text="phir se")],
+                total=60.0, silences=[])
+cands = cp.candidates()
+check("cut and review both offered", len(cands) == 2, cands)
+check("planned cut is suggested", cands[0]["suggested"] and cands[0]["kinds"] == ["cough"], cands[0])
+check("review flag not suggested", not cands[1]["suggested"] and cands[1]["text"] == "phir se", cands[1])
+check("ids stable and ordered", [c["id"] for c in cands] == ["c001", "c002"])
+fp = plan_from_cuts([(10.0, 12.0), (11.5, 13.0), (40.0, 40.2)], total=60.0, min_keep=0.4)
+check("approved cuts merged", fp.cuts[0] == (10.0, 13.0), fp.cuts)
+check("final plan covers timeline", abs(fp.kept + fp.removed - 60.0) < 1e-6)
+check("no approval = nothing cut", plan_from_cuts([], total=60.0).cuts == [])
+
+print("\n[transcript]")
+long = seg(0, " ".join(["shabd"] * 40) , step=0.4)          # one 16 s batched segment
+ln = _tr.lines([long], max_dur=6.0)
+check("long segment split into lines", len(ln) >= 3 and all(b - a <= 6.01 for a, b, _ in ln), ln)
+ed = _tr.to_edited_timeline([seg(0, "ek do teen chaar paanch", step=1.0)], [(1.0, 3.0)])
+check("words inside a cut dropped", [w.text for w in ed[0].words] == ["ek", "chaar", "paanch"], ed)
+check("later words shifted earlier", abs(ed[0].words[1].start - 1.0) < 1e-6, ed[0].words[1])
+_tr.write_txt([seg(0, "namaste bachcho.")], out / "t.txt", title="T")
+check("txt transcript written", "[00:00:00] namaste bachcho." in (out / "t.txt").read_text(encoding="utf-8"))
+
 print("\n" + ("ALL PASS" if not FAILS else f"{len(FAILS)} FAILURES: {FAILS}"))
 sys.exit(1 if FAILS else 0)

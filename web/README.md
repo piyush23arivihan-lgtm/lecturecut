@@ -19,6 +19,13 @@ function: there is no GPU, functions time out, and request bodies are capped at
   and no open ports, so an office PC with an NVIDIA card is enough.
 * A job whose worker goes silent for 15 minutes is handed out again, up to 3
   attempts.
+* **Nothing is cut automatically.** A lecture is processed in two steps:
+  1. *Analyse* (GPU): finds cut suggestions (sips, coughs, pauses, retakes...),
+     transcribes, makes a preview. The lecture then shows **Needs review**.
+  2. Someone listens to each suggestion and picks **Cut it** or **Keep it**
+     (undecided = kept). **Make the edited video** queues
+  3. *Render* (GPU): cuts exactly the approved spans and writes the edited video,
+     its subtitles and transcript. Decisions can be changed and the video made again.
 
 ## 1. Bucket (Cloudflare R2 recommended)
 
@@ -67,15 +74,20 @@ People sign in with an email and a password stored in the `users` table. Passwor
 are hashed with scrypt, and an account locks for 15 minutes after 5 wrong attempts.
 Run these from `web/`; they read `DATABASE_URL` from `.env.local`:
 
+Admins manage the team in the app under **Team** (`/admin/users`): add people,
+make or remove admins, reset passwords, disable accounts. Make the first admin
+from the command line once:
+
 ```bash
+npm run user -- admin you@company.com               # existing account becomes an admin
 npm run user -- add teacher@company.com Full Name   # prints a one-time password
 npm run user -- reset teacher@company.com           # new password, also unlocks
 npm run user -- disable teacher@company.com         # takes effect at once
 npm run user -- list
 ```
 
-Users can change their password on the **Account** page (click your email in the
-header). Everyone who signs in can see every lecture, because the tool is shared
+Users can change their password from the account menu (the round initial at the
+top right). Everyone who signs in can see every lecture, because the tool is shared
 within the team.
 
 ### Optional: Google sign-in (later)
