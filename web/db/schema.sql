@@ -53,6 +53,8 @@ alter table lectures add column if not exists render_cuts jsonb;                
 alter table lectures drop constraint if exists lectures_status_check;
 alter table lectures add constraint lectures_status_check
   check (status in ('uploading', 'queued', 'running', 'review', 'done', 'failed'));
+-- What the worker did, newest last (stage events and log lines; capped at 300 by the app).
+alter table lectures add column if not exists log jsonb not null default '[]'::jsonb;
 alter table lectures drop constraint if exists lectures_job_check;
 alter table lectures add constraint lectures_job_check check (job in ('analyse', 'render'));
 

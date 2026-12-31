@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candidate, Decision } from "@/lib/db";
-import { hms, kindColour, kindLabel } from "@/lib/format";
+import { claimKind, hms, kindColour, kindLabel } from "@/lib/format";
 import type { Claim, Line } from "@/lib/transcript";
 
 type Tab = "cuts" | "transcript" | "content";
@@ -36,6 +36,14 @@ export function Workspace(props: {
   const [err, setErr] = useState("");
   const [query, setQuery] = useState("");
   const [starting, setStarting] = useState(false);
+  const [claimKindFilter, setClaimKindFilter] = useState("");
+  const [openClaim, setOpenClaim] = useState<number | null>(null);
+  const claimKinds = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const c of claims) n[c.kind] = (n[c.kind] || 0) + 1;
+    return Object.entries(n).sort((a, b) => b[1] - a[1]);
+  }, [claims]);
+  const shownClaims = claimKindFilter ? claims.filter((c) => c.kind === claimKindFilter) : claims;
 
   const approved = useMemo(() => candidates.filter((c) => decisions[c.id] === "approve"), [candidates, decisions]);
   const approvedSecs = approved.reduce((s, c) => s + (c.end - c.start), 0);
@@ -259,8 +267,8 @@ export function Workspace(props: {
                 const i = lines.indexOf(l);
                 return (
                   <div key={i} id={`line-${i}`} className={`line ${i === nowLine ? "now" : ""}`} onClick={() => seek(l[0])}>
-                    <span className="mono small muted">{hms(l[0])}</span>
-                    <span>{l[2]}</span>
+                    <span className="time">{hms(l[0])}</span>
+                    <span className="text">{q ? <Mark text={l[2]} find={q} /> : l[2]}</span>
                   </div>
                 );
               })}
@@ -272,17 +280,59 @@ export function Workspace(props: {
 
         {tab === "content" && (
           <>
+            <div className="toolbar">
+              <div className="segmented">
+                <button className={claimKindFilter === "" ? "on" : ""} onClick={() => setClaimKindFilter("")}>All {claims.length}</button>
+                {claimKinds.map(([k, n]) => (
+                  <button key={k} className={claimKindFilter === k ? "on" : ""} onClick={() => setClaimKindFilter(k)}>
+                    {claimKind(k).label} {n}
+                  </button>
+                ))}
+              </div>
+            </div>
             <p className="hint small muted">
-              Statements worth a subject expert&apos;s look: numbers, definitions, absolutes and easily mixed-up terms.
-              They are <b>not</b> fact-checked yet. Click one to hear it.
+              Lines a subject expert should hear once: figures, definitions, “always / never”, exceptions and
+              easily mixed-up terms. They are picked by pattern, <b>not fact-checked</b>. Click ▶ to play the moment.
             </p>
-            <div className="list-scroll">
-              {claims.map((c, i) => (
-                <div key={i} className="line claim" onClick={() => seek(c.t - 1)}>
-                  <span className="mono small muted">{hms(c.t)}</span>
-                  <span><span className="tag">{c.kind}</span> {c.text}</span>
-                </div>
-              ))}
+            <div className="list-scroll claims">
+              {shownClaims.map((c, i) => {
+                const meta = claimKind(c.kind);
+                const open = openClaim === i;
+                const at = lines.findIndex((l) => c.t >= l[0] - 0.5 && c.t < l[1] + 0.5);
+                return (
+                  <article key={i} className={`claim-card k-${c.kind}`}>
+                    <header>
+                      <button className="play" onClick={() => seek(c.t - 1, true, (c.end ?? c.t + 8) + 1)} title="Play this moment">
+                        ▶ {hms(c.t)}
+                      </button>
+                      <span className={`tag kind k-${c.kind}`}>{meta.label}</span>
+                      <span className="grow" />
+                      <span className="small muted">{meta.ask}</span>
+                    </header>
+                    <p className={open ? "" : "clamp3"}>
+                      {c.match ? (
+                        <>
+                          {c.text.slice(0, c.match[0])}
+                          <mark>{c.text.slice(c.match[0], c.match[1])}</mark>
+                          {c.text.slice(c.match[1])}
+                        </>
+                      ) : c.text}
+                    </p>
+                    {(at > 0 || c.text.length > 160) && (
+                      <button className="linkish small" onClick={() => setOpenClaim(open ? null : i)}>
+                        {open ? "Less" : "More context"}
+                      </button>
+                    )}
+                    {open && at >= 0 && (
+                      <div className="context small">
+                        {lines.slice(Math.max(0, at - 1), at + 2).map((l, k) => (
+                          <div key={k} onClick={() => seek(l[0])}><span className="time">{hms(l[0])}</span> {l[2]}</div>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
               {claims.length === 0 && <p className="empty">No statements picked out.</p>}
             </div>
           </>
@@ -312,4 +362,17 @@ export function Workspace(props: {
       )}
     </div>
   );
+}
+
+/** Highlights every occurrence of `find` (case-insensitive) in `text`. */
+function Mark({ text, find }: { text: string; find: string }) {
+  const parts: React.ReactNode[] = [];
+  const low = text.toLowerCase();
+  let i = 0;
+  for (let j = low.indexOf(find); j >= 0 && find; j = low.indexOf(find, j + find.length)) {
+    parts.push(text.slice(i, j), <mark key={j}>{text.slice(j, j + find.length)}</mark>);
+    i = j + find.length;
+  }
+  parts.push(text.slice(i));
+  return <>{parts}</>;
 }

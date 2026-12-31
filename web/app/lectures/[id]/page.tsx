@@ -7,7 +7,7 @@ import { hms, statusText, when } from "@/lib/format";
 import { signedGet } from "@/lib/s3";
 import { subjectName } from "@/lib/subjects";
 import { loadClaims, loadTranscript } from "@/lib/transcript";
-import { Live, Reanalyse, Retry } from "./live";
+import { Live, Reanalyse, Retry, RunLog } from "./live";
 import { Workspace } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -71,13 +71,14 @@ export default async function LecturePage({ params }: { params: Promise<{ id: st
               <p className="strong">The analysis stopped.</p>
               <p className="error small">{l.error || "Processing failed."}</p>
               <Retry id={l.id} />
+              {(l.log || []).length > 0 && <RunLog log={l.log} job={l.job} running={false} />}
             </>
           ) : l.status === "uploading" ? (
             <p className="muted">
               The upload has not finished.{l.owner_email === email ? " If the upload tab was closed, add the lecture again." : ""}
             </p>
           ) : (
-            <Live id={l.id} initial={{ status: l.status, job: l.job, progress: l.progress }} />
+            <Live id={l.id} initial={{ status: l.status, job: l.job, progress: l.progress, log: l.log || [] }} />
           )}
         </div>
       </>
@@ -123,13 +124,14 @@ export default async function LecturePage({ params }: { params: Promise<{ id: st
       </div>
 
       {busy && renderJob && (
-        <div className="card"><Live id={l.id} initial={{ status: l.status, job: l.job, progress: l.progress }} /></div>
+        <div className="card"><Live id={l.id} initial={{ status: l.status, job: l.job, progress: l.progress, log: l.log || [] }} /></div>
       )}
       {l.status === "failed" && renderJob && (
         <div className="notice bad">
           <div className="strong">Making the edited video failed.</div>
           <div className="small">{l.error}</div>
           <Retry id={l.id} />
+          {(l.log || []).length > 0 && <RunLog log={l.log} job={l.job} running={false} />}
         </div>
       )}
       {(l.status === "review" || (l.status === "done" && !final)) && (
@@ -160,6 +162,13 @@ export default async function LecturePage({ params }: { params: Promise<{ id: st
         rendering={busy && renderJob}
         rendered={!!final}
       />
+
+      {(l.log || []).length > 0 && !busy && (
+        <details className="card fold">
+          <summary><h2>Processing log</h2><span className="small muted">What the server did, step by step</span></summary>
+          <RunLog log={l.log} job={l.job} running={false} />
+        </details>
+      )}
 
       <div className="card">
         <h2>Downloads</h2>

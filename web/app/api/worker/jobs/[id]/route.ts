@@ -1,12 +1,13 @@
 import { NextResponse, after } from "next/server";
 import { workerAuthorised } from "@/lib/auth";
 import { isUuid, q } from "@/lib/db";
+import { appendLog, cleanLines } from "@/lib/joblog";
 import { waitingCount } from "@/lib/queue";
 import { wakeWorker } from "@/lib/wake";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Worker -> app: { type: "heartbeat" | "progress" | "done" | "failed", ... } */
+/** Worker -> app: { type: "heartbeat" | "progress" | "log" | "done" | "failed", ... } */
 export async function POST(req: Request, { params }: Ctx) {
   if (!workerAuthorised(req)) return NextResponse.json({ error: "unauthorised" }, { status: 401 });
   const id = (await params).id;
@@ -18,6 +19,7 @@ export async function POST(req: Request, { params }: Ctx) {
     outputs?: Record<string, string>;
     final?: Record<string, unknown>;
     job?: string;
+    lines?: unknown;
     error?: string;
   } | null;
   if (!b) return NextResponse.json({ error: "bad body" }, { status: 400 });
@@ -34,8 +36,14 @@ export async function POST(req: Request, { params }: Ctx) {
         "update lectures set progress = $2, heartbeat_at = now(), updated_at = now() where id = $1 and status = 'running'",
         [id, JSON.stringify(ev)],
       );
+      if (ev.stage) {
+        await appendLog(id, [{ t: new Date().toISOString(), stage: ev.stage, label: ev.label, status: ev.status }]);
+      }
       break;
     }
+    case "log":
+      await appendLog(id, cleanLines(b.lines));
+      break;
     case "done": {
       const outputs = Object.fromEntries(
         Object.entries(b.outputs || {}).filter(([, k]) => typeof k === "string" && k.startsWith(prefix)),
@@ -61,6 +69,7 @@ export async function POST(req: Request, { params }: Ctx) {
       break;
     }
     case "failed":
+      await appendLog(id, [{ t: new Date().toISOString(), level: "error", msg: `Stopped: ${String(b.error || "unknown error").slice(0, 300)}` }]);
       await q(
         "update lectures set status = 'failed', error = $2, updated_at = now() where id = $1 and status = 'running'",
         [id, String(b.error || "unknown error").slice(0, 2000)],

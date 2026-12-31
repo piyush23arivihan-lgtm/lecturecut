@@ -39,6 +39,37 @@ log = logging.getLogger("lecturecut.worker")
 
 POLL_SECONDS = 20
 HEARTBEAT_SECONDS = 60
+LOG_FLUSH_SECONDS = 5
+
+
+class LogShipper(logging.Handler):
+    """Collects the pipeline's INFO+ log lines and posts them to the web app in
+    small batches, so the lecture page can show what the worker is doing."""
+
+    def __init__(self, api: "Api", jid: str) -> None:
+        super().__init__(level=logging.INFO)
+        self.api, self.jid = api, jid
+        self.buf: list[dict] = []
+        self._buf_lock = threading.Lock()   # not "lock": Handler.handle() already holds that one
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            msg = record.getMessage().replace(f"[{self.jid}] ", "")
+        except Exception:
+            return
+        with self._buf_lock:
+            if len(self.buf) < 200:
+                self.buf.append({"level": record.levelname.lower(), "msg": msg[:400],
+                                 "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(record.created))})
+
+    def flush_now(self) -> None:
+        with self._buf_lock:
+            lines, self.buf = self.buf, []
+        if lines:
+            try:
+                self.api.post(f"/api/worker/jobs/{self.jid}", {"type": "log", "lines": lines})
+            except Exception:
+                pass
 
 
 class Api:
@@ -185,6 +216,7 @@ def _analyse(job: dict, s3, bucket: str, cfg: dict, work: Path, name: str, progr
         "transcript": out_dir / f"{name}_transcript.json",
         "words": jwork / "transcript.json",
         "concepts": out_dir / f"{name}_concept_review.md",
+        "claims": out_dir / f"{name}_claims.json",
     }
     if len(parts) > 1:
         # The render step must not re-join the parts: keep the joined source.
@@ -261,6 +293,8 @@ def run_job(api: Api, s3, bucket: str, job: dict, base_cfg: dict, work_root: Pat
             log.debug("progress post failed: %s", exc)
 
     stop = threading.Event()
+    shipper = LogShipper(api, jid)
+    logging.getLogger("lecturecut").addHandler(shipper)
 
     def heartbeat() -> None:
         while not stop.wait(HEARTBEAT_SECONDS):
@@ -268,7 +302,12 @@ def run_job(api: Api, s3, bucket: str, job: dict, base_cfg: dict, work_root: Pat
                 api.post(f"/api/worker/jobs/{jid}", {"type": "heartbeat"})
             except Exception:
                 pass
+
+    def ship() -> None:
+        while not stop.wait(LOG_FLUSH_SECONDS):
+            shipper.flush_now()
     threading.Thread(target=heartbeat, daemon=True).start()
+    threading.Thread(target=ship, daemon=True).start()
 
     try:
         cfg = job_config(base_cfg, job.get("options") or {})
@@ -276,16 +315,20 @@ def run_job(api: Api, s3, bucket: str, job: dict, base_cfg: dict, work_root: Pat
             result = _render(job, s3, bucket, cfg, work, name, progress)
         else:
             result = _analyse(job, s3, bucket, cfg, work, name, progress)
+        shipper.flush_now()
         api.post(f"/api/worker/jobs/{jid}", {"type": "done", "job": job.get("job") or "analyse", **result})
         log.info("[%s] done", jid)
     except Exception as exc:
         log.exception("[%s] failed", jid)
+        shipper.flush_now()
         try:
             api.post(f"/api/worker/jobs/{jid}", {"type": "failed", "error": str(exc)[:2000]})
         except Exception:
             pass
     finally:
         stop.set()
+        shipper.flush_now()
+        logging.getLogger("lecturecut").removeHandler(shipper)
         if os.environ.get("LECTURECUT_KEEP_WORK") != "1":
             shutil.rmtree(work, ignore_errors=True)
 

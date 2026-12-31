@@ -45,6 +45,7 @@ export interface Lecture {
   job: JobKind;
   decisions: Record<string, Decision>;
   render_cuts: [number, number][] | null;
+  log: import("@/lib/joblog").LogEntry[];
   error: string | null;
   worker: string | null;
   attempts: number;

@@ -17,15 +17,36 @@ from .util import hhmmss
 
 log = logging.getLogger("lecturecut.concepts")
 
-# Claims where a slip is both likely and costly in NEET prep.
+# Claims where a slip is both likely and costly in NEET prep. Lectures are
+# mostly spoken Hinglish written out in Devanagari, so every pattern has a
+# Roman and a Devanagari half. Devanagari vowel signs are not "word" characters
+# to Python's \b, hence the explicit look-arounds.
+_W = r"[\w\u0900-\u097F]"
+_L, _R = rf"(?<!{_W})", rf"(?!{_W})"
+HI_NUMBER_UNITS = ("प्रतिशत|परसेंट|जूल|कैलोरी|किलो\\w*|ग्राम|मिलीलीटर|लीटर|मीटर|सेंटीमीटर|गुणसूत्र|"
+                   "जोड़े|जोड़ी|अणु|कार्बन|एटीपी|लाख|हज़ार|हजार|करोड़")
+
+
+def _either(roman: str, devanagari: str) -> re.Pattern:
+    return re.compile(rf"{_L}(?:{roman}){_R}|{_L}(?:{devanagari}){_R}", re.I)
+
+
 CLAIM_PATTERNS: list[tuple[str, re.Pattern]] = [
-    ("number", re.compile(r"\b\d+(\.\d+)?\s?(%|percent|pairs?|carbon|atp|molecules?|chromosomes?|kcal|mm|cm|ml|litre|liters?)\b", re.I)),
-    ("count", re.compile(r"\b(\d{1,4})\s+(hote|hoti|hota|hain|are|is|ke|chromosomes|pairs)\b", re.I)),
-    ("definition", re.compile(r"\b(is called|ko kehte hain|kehlata hai|kehlati hai|known as|defined as|matlab hota hai)\b", re.I)),
-    ("absolute", re.compile(r"\b(always|never|only|hamesha|kabhi nahi|sirf|keval|all of them|none of them)\b", re.I)),
-    ("exception", re.compile(r"\b(except|exception|apvaad|chhod kar|iske alawa)\b", re.I)),
-    ("formula", re.compile(r"\b(formula|equation|samikaran|ratio|anupat)\b", re.I)),
-    ("exam-claim", re.compile(r"\b(neet me|exam me|previous year|pyq|puchha gaya|important hai|yaad rakhna)\b", re.I)),
+    ("number", re.compile(
+        r"(?<![\w.])\d+(\.\d+)?\s?(%|percent|pairs?|carbon|atp|molecules?|chromosomes?|kcal|mm|cm|ml|litre|liters?)(?![A-Za-z])"
+        rf"|(?<![\w.])\d+(\.\d+)?\s?(%|{HI_NUMBER_UNITS})", re.I)),
+    ("count", _either(r"\d{1,4}\s+(hote|hoti|hota|hain|are|is|ke|chromosomes|pairs)",
+                      r"\d{1,4}\s+(होते|होती|होता|हैं|प्रकार|चरण|भाग)")),
+    ("definition", _either(r"is called|ko kehte hain|kehlata hai|kehlati hai|known as|defined as|matlab hota hai",
+                           r"को कहते हैं|कहते हैं|कहा जाता है|कहलाता|कहलाती|कहलाते|परिभाषा|मतलब होता है")),
+    ("absolute", _either(r"always|never|only|hamesha|kabhi nahi|sirf|keval|all of them|none of them",
+                         r"हमेशा|कभी नहीं|कभी भी नहीं|केवल|सिर्फ|सभी के सभी|कोई भी नहीं")),
+    ("exception", _either(r"except|exception|apvaad|chhod kar|iske alawa",
+                          r"अपवाद|के अलावा|को छोड़कर|को छोड़ कर|exception")),
+    ("formula", _either(r"formula|equation|samikaran|ratio|anupat",
+                        r"सूत्र|फॉर्मूला|फार्मूला|समीकरण|अनुपात|रेशियो")),
+    ("exam-claim", _either(r"neet me|exam me|previous year|pyq|puchha gaya|important hai|yaad rakhna",
+                           r"नीट में|परीक्षा में|एग्जाम में|पूछा गया|पूछा जाता|इंपॉर्टेंट|इम्पोर्टेन्ट|याद रखना|याद रखिए|ध्यान रखना")),
 ]
 
 # Pairs students (and tired presenters) mix up. Flagged when both appear close
@@ -76,15 +97,64 @@ def _patterns(units: list[str] | None) -> list[tuple[str, re.Pattern]]:
     if not units:
         return CLAIM_PATTERNS
     alt = "|".join(sorted(units, key=len, reverse=True))
-    number = re.compile(rf"(?<![\w.])\d+(\.\d+)?\s?(%|percent|{alt})(?![A-Za-z])", re.I)
+    number = re.compile(rf"(?<![\w.])\d+(\.\d+)?\s?(%|percent|{alt})(?![A-Za-z])"
+                        rf"|(?<![\w.])\d+(\.\d+)?\s?(%|{HI_NUMBER_UNITS})", re.I)
     return [("number", number)] + [(k, p) for k, p in CLAIM_PATTERNS if k != "number"]
+
+
+MAX_CLAIMS = 200
+
+
+def _clean(text: str) -> str:
+    """Drop the replacement character a decoder leaves for a broken byte."""
+    return re.sub(r"\s+", " ", text.replace("\ufffd", "")).strip()
+
+
+def find_claims(segments: list[Segment], *, units: list[str] | None = None,
+                confusable: list[tuple[str, str]] | None = None) -> list[dict]:
+    """Statements worth an expert's look, one short sentence each (not a whole
+    30-second segment), with the words that matched so the app can highlight them."""
+    from .transcribe import lines as _lines
+
+    patterns = _patterns(units)
+    rows: list[dict] = []
+    for a, b, text in _lines(segments, max_dur=12.0, max_chars=220):
+        text = _clean(text)
+        for kind, pat in patterns:
+            m = pat.search(text)
+            if m:
+                rows.append({"t": round(a, 2), "end": round(b, 2), "kind": kind, "text": text,
+                             "match": [m.start(), m.end()]})
+                break
+        if len(rows) >= MAX_CLAIMS:
+            break
+
+    for a_term, b_term in (list(confusable) if confusable else CONFUSABLE):
+        ra = re.compile(rf"(?<![a-z0-9]){re.escape(a_term.lower())}(?![a-z0-9])")
+        rb = re.compile(rf"(?<![a-z0-9]){re.escape(b_term.lower())}(?![a-z0-9])")
+        hits = [s for s in segments if ra.search(s.text.lower()) or rb.search(s.text.lower())]
+        for i, s in enumerate(hits):
+            near = [o for o in hits[i + 1:] if o.start - s.end < 60]
+            if near and bool(ra.search(s.text.lower())) != bool(ra.search(near[0].text.lower())):
+                rows.append({"t": round(s.start, 2), "end": round(near[0].end, 2), "kind": "mix-up",
+                             "text": f"“{a_term}” and “{b_term}” both used within a minute: confirm each is the right one.",
+                             "match": None})
+                break
+    rows.sort(key=lambda r: r["t"])
+    return rows
+
+
+def write_claims_json(claims: list[dict], path: Path) -> None:
+    import json
+    path.write_text(json.dumps(claims, ensure_ascii=False), encoding="utf-8")
 
 
 def build_sheet(segments: list[Segment], path: Path, *, title: str, topic_window: float = 300.0,
                 units: list[str] | None = None,
                 confusable: list[tuple[str, str]] | None = None,
-                exam: str = "NEET", subject: str | None = None) -> Path:
-    patterns = _patterns(units)
+                exam: str = "NEET", subject: str | None = None,
+                claims: list[dict] | None = None) -> Path:
+    claims = claims if claims is not None else find_claims(segments, units=units, confusable=confusable)
     pairs_list = list(confusable) if confusable else CONFUSABLE
     lines = [
         f"# Conceptual review — {title}" + (f" ({subject})" if subject else ""), "",
@@ -97,39 +167,20 @@ def build_sheet(segments: list[Segment], path: Path, *, title: str, topic_window
     for a, b, terms in _topics(segments, topic_window):
         lines.append(f"| {hhmmss(a, millis=False)} | {hhmmss(b, millis=False)} | {terms} |")
 
+    statements = [c for c in claims if c["kind"] != "mix-up"]
+    mixups = [c for c in claims if c["kind"] == "mix-up"]
     lines += ["", "## Statements to verify", ""]
-    seen: set[tuple[str, int]] = set()
-    rows = 0
-    for s in segments:
-        for kind, pat in patterns:
-            if pat.search(s.text):
-                key = (kind, int(s.start))
-                if key in seen:
-                    continue
-                seen.add(key)
-                lines.append(f"- [ ] **{hhmmss(s.start, millis=False)}** · `{kind}` — {s.text.strip()}")
-                rows += 1
-                break
-    if not rows:
+    for c in statements:
+        lines.append(f"- [ ] **{hhmmss(c['t'], millis=False)}** · `{c['kind']}` — {c['text']}")
+    if not statements:
         lines.append("_No numeric or definitional claims matched._")
 
     lines += ["", "## Easily-confused term pairs in close proximity", ""]
-    pairs = 0
-    for a_term, b_term in pairs_list:
-        ra = re.compile(rf"(?<![a-z0-9]){re.escape(a_term.lower())}(?![a-z0-9])")
-        rb = re.compile(rf"(?<![a-z0-9]){re.escape(b_term.lower())}(?![a-z0-9])")
-        hits = [s for s in segments if ra.search(s.text.lower()) or rb.search(s.text.lower())]
-        for i, s in enumerate(hits):
-            near = [o for o in hits[i + 1:] if o.start - s.end < 60]
-            if near and bool(ra.search(s.text.lower())) != bool(ra.search(near[0].text.lower())):
-                lines.append(
-                    f"- [ ] **{hhmmss(s.start, millis=False)}** — *{a_term}* / *{b_term}* "
-                    f"both used within a minute; confirm each is the right one."
-                )
-                pairs += 1
-                break
-    if not pairs:
+    for c in mixups:
+        lines.append(f"- [ ] **{hhmmss(c['t'], millis=False)}** — {c['text']}")
+    if not mixups:
         lines.append("_No confusable pairs clustered together._")
+    rows, pairs = len(statements), len(mixups)
 
     lines += [
         "", "## Reviewer sign-off", "",

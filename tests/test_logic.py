@@ -229,8 +229,8 @@ concepts.build_sheet(
     exam=chem["exam"], subject=chem["name"])
 cm = (out / "chem.md").read_text(encoding="utf-8")
 check("chemistry unit claim found", "98 g/mol" in cm)
-check("confusable needs whole words ('decision' is not 'cis')", "*cis*" not in cm)
-check("chemistry confusable found", "*anode*" in cm)
+check("confusable needs whole words ('decision' is not 'cis')", "“cis”" not in cm)
+check("chemistry confusable found", "“anode”" in cm)
 
 print("\n[board-work protection]")
 from lecturecut.vision import board_work_review
@@ -310,6 +310,53 @@ check("words inside a cut dropped", [w.text for w in ed[0].words] == ["ek", "cha
 check("later words shifted earlier", abs(ed[0].words[1].start - 1.0) < 1e-6, ed[0].words[1])
 _tr.write_txt([seg(0, "namaste bachcho.")], out / "t.txt", title="T")
 check("txt transcript written", "[00:00:00] namaste bachcho." in (out / "t.txt").read_text(encoding="utf-8"))
+
+print("\n[content check (Devanagari)]")
+dv = [seg(0, "ऊर्जा का पिरामिड हमेशा सीधा होता है."), seg(5, "हर बार 10% energy ही transfer होती है."),
+      seg(10, "इनको हम टॉप कार्निवोर कहते हैं."), seg(15, "ये तीन इसके अपवाद हो जाते हैं."),
+      seg(20, "चलो आगे बढ़ते हैं बच्चा")]
+cl = concepts.find_claims(dv)
+kinds = [c["kind"] for c in cl]
+check("hindi absolute found", "absolute" in kinds, kinds)
+check("number with % found", "number" in kinds, kinds)
+check("hindi definition found", "definition" in kinds, kinds)
+check("hindi exception found", "exception" in kinds, kinds)
+check("ordinary line not flagged", len(cl) == 4, cl)
+hl = next(c for c in cl if c["kind"] == "absolute")
+check("match span points at the word", hl["text"][hl["match"][0]:hl["match"][1]] == "हमेशा", hl)
+check("broken characters dropped", concepts._clean("T2 \ufffd") == "T2")
+
+print("\n[worker log shipping]")
+import logging as _logging, types as _types
+_real_pipeline = sys.modules.get("lecturecut.pipeline")
+sys.modules["lecturecut.pipeline"] = _types.SimpleNamespace(Job=object, process=None)
+from lecturecut.worker import LogShipper
+if _real_pipeline is not None:
+    sys.modules["lecturecut.pipeline"] = _real_pipeline
+else:
+    del sys.modules["lecturecut.pipeline"]
+
+
+class _FakeApi:
+    def __init__(self):
+        self.sent = []
+
+    def post(self, path, body):
+        self.sent.append((path, body))
+
+
+_api = _FakeApi()
+_ship = LogShipper(_api, "job1")
+_lg = _logging.getLogger("lecturecut.testship")
+_lg.setLevel(_logging.DEBUG)
+_lg.addHandler(_ship)
+_lg.info("[job1] plan: %d cuts", 14)          # would deadlock if the handler reused Handler.lock
+_lg.debug("not shipped")
+_ship.flush_now()
+_ship.flush_now()
+_lg.removeHandler(_ship)
+check("log lines shipped in one batch", len(_api.sent) == 1, _api.sent)
+check("debug lines left out, job id stripped", _api.sent and [x["msg"] for x in _api.sent[0][1]["lines"]] == ["plan: 14 cuts"], _api.sent)
 
 print("\n" + ("ALL PASS" if not FAILS else f"{len(FAILS)} FAILURES: {FAILS}"))
 sys.exit(1 if FAILS else 0)

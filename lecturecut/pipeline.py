@@ -335,10 +335,12 @@ def process(job: Job, cfg: dict, *, force: list[str] | None = None,
         transcribe.write_lines_json(segments, base.with_name(f"{job.name}_transcript.json"))
     if segments and rc["concept_sheet"]:
         prof = cfg.get("subject_profile") or {}
+        claims = concepts.find_claims(segments, units=prof.get("claim_units"), confusable=prof.get("confusable"))
+        concepts.write_claims_json(claims, base.with_name(f"{job.name}_claims.json"))
         concepts.build_sheet(segments, base.with_name(f"{job.name}_concept_review.md"),
                              title=job.name, topic_window=rc["topic_window"],
                              units=prof.get("claim_units"), confusable=prof.get("confusable"),
-                             exam=prof.get("exam", "NEET"), subject=prof.get("name"))
+                             exam=prof.get("exam", "NEET"), subject=prof.get("name"), claims=claims)
     mark("report")
 
     # ---- render ----------------------------------------------------------

@@ -48,3 +48,16 @@ export function statusText(status: string, job?: string): string {
   if (status === "uploading") return "Uploading";
   return status;
 }
+
+/** What each content-check kind means for the expert. */
+export const CLAIM_KINDS: Record<string, { label: string; ask: string }> = {
+  number: { label: "Number", ask: "Is the figure and its unit right?" },
+  count: { label: "Count", ask: "Is the count right?" },
+  definition: { label: "Definition", ask: "Does it match the NCERT definition?" },
+  absolute: { label: "Always / never", ask: "Is it really without exceptions?" },
+  exception: { label: "Exception", ask: "Are the exceptions correct and complete?" },
+  formula: { label: "Formula / ratio", ask: "Is the formula or ratio right?" },
+  "exam-claim": { label: "Exam point", ask: "Is this exam advice accurate?" },
+  "mix-up": { label: "Mixed-up terms", ask: "Was each term used the right way round?" },
+};
+export const claimKind = (k: string) => CLAIM_KINDS[k] || { label: k, ask: "Worth a check." };

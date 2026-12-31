@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { workerAuthorised } from "@/lib/auth";
 import { q, type Lecture } from "@/lib/db";
+import { appendLog } from "@/lib/joblog";
 
 // A running job whose worker has been silent this long is handed out again.
 const STALE_MINUTES = 15;
@@ -31,5 +32,10 @@ export async function POST(req: Request) {
     [String(worker || "worker").slice(0, 80)],
   );
   if (!rows.length) return new NextResponse(null, { status: 204 });
-  return NextResponse.json(rows[0]);
+  const job = rows[0];
+  await appendLog(job.id, [{
+    t: new Date().toISOString(), level: "info",
+    msg: `${job.job === "render" ? "Making the edited video" : "Analysis started"} on GPU worker ${String(worker || "worker").slice(0, 40)}`,
+  }]);
+  return NextResponse.json(job);
 }

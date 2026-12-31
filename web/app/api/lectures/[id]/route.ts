@@ -10,7 +10,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (!(await currentEmail())) return NextResponse.json({ error: "unauthorised" }, { status: 401 });
   const l = await getLecture((await params).id);
   if (!l) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return NextResponse.json({ id: l.id, status: l.status, job: l.job, progress: l.progress, error: l.error, updated_at: l.updated_at });
+  return NextResponse.json({ id: l.id, status: l.status, job: l.job, progress: l.progress, error: l.error, log: l.log || [], updated_at: l.updated_at });
 }
 
 /** Decisions can change while the lecture is waiting for review, after an edit

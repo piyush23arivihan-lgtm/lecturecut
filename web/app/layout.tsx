@@ -1,14 +1,19 @@
 import type { Metadata } from "next";
+import { Inter, Noto_Sans_Devanagari } from "next/font/google";
 import Link from "next/link";
 import { currentUser } from "@/lib/auth";
 import "./globals.css";
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-ui", display: "swap" });
+// Transcripts are mostly Hindi in Devanagari: a matching face keeps them even and readable.
+const deva = Noto_Sans_Devanagari({ subsets: ["devanagari"], weight: ["400", "500", "600"], variable: "--font-deva", display: "swap" });
 
 export const metadata: Metadata = { title: "lecturecut", description: "First-pass edit for lecture recordings" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser().catch(() => null);
   return (
-    <html lang="en">
+    <html lang="en" className={`${inter.variable} ${deva.variable}`}>
       <body>
         <header className="top">
           <div className="top-in">

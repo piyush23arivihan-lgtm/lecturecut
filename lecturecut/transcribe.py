@@ -163,7 +163,7 @@ def lines(segments: list[Segment], *, max_dur: float = 6.0, max_chars: int = 90,
     subtitle. Segments without words are used as they are."""
     out: list[tuple[float, float, str]] = []
     for s in segments:
-        ws = [w for w in s.words if w.end > w.start and w.text.strip()]
+        ws = [w for w in s.words if w.end > w.start and w.text.replace("\ufffd", "").strip()]
         if not ws:
             if s.text.strip():
                 out.append((s.start, s.end, s.text.strip()))
@@ -172,7 +172,8 @@ def lines(segments: list[Segment], *, max_dur: float = 6.0, max_chars: int = 90,
 
         def flush() -> None:
             if cur:
-                out.append((cur[0].start, cur[-1].end, " ".join(w.text.strip() for w in cur)))
+                out.append((cur[0].start, cur[-1].end,
+                            " ".join(w.text.replace("\ufffd", "").strip() for w in cur)))
                 cur.clear()
 
         for w in ws:
