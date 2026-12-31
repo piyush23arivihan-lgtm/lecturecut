@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Noto_Sans_Devanagari } from "next/font/google";
-import Link from "next/link";
+import { SideNav } from "@/components/nav";
 import { currentUser } from "@/lib/auth";
 import "./globals.css";
 
@@ -10,43 +10,25 @@ const deva = Noto_Sans_Devanagari({ subsets: ["devanagari"], weight: ["400", "50
 
 export const metadata: Metadata = { title: "lecturecut", description: "First-pass edit for lecture recordings" };
 
+const today = () =>
+  new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser().catch(() => null);
   return (
     <html lang="en" className={`${inter.variable} ${deva.variable}`}>
       <body>
-        <header className="top">
-          <div className="top-in">
-            <Link href="/" className="brand"><span className="logo">✂</span>lecturecut</Link>
-            {user && (
-              <nav>
-                <Link href="/">Lectures</Link>
-                {user.role === "admin" && <Link href="/admin/users">Team</Link>}
-              </nav>
-            )}
-            <span className="grow" />
-            {user && (
-              <div className="row gap-s">
-                <Link href="/new" className="btn">+ New lecture</Link>
-                <details className="menu">
-                  <summary aria-label="Account">
-                    <span className="avatar">{(user.name || user.email)[0].toUpperCase()}</span>
-                  </summary>
-                  <div className="menu-pop">
-                    <div className="menu-who">
-                      <div className="strong">{user.name || user.email.split("@")[0]}</div>
-                      <div className="small muted">{user.email}</div>
-                      <div className="small muted">{user.role === "admin" ? "Admin" : "Member"}</div>
-                    </div>
-                    <Link href="/account">Change password</Link>
-                    <a href="/api/auth/signout">Sign out</a>
-                  </div>
-                </details>
-              </div>
-            )}
+        {user ? (
+          <div className="shell">
+            <SideNav name={user.name || ""} email={user.email} admin={user.role === "admin"} />
+            <div className="main-col">
+              <div className="topline small muted">{today()}</div>
+              <main className="page-in">{children}</main>
+            </div>
           </div>
-        </header>
-        <main>{children}</main>
+        ) : (
+          <main className="bare page-in">{children}</main>
+        )}
       </body>
     </html>
   );

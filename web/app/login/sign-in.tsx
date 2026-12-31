@@ -23,7 +23,7 @@ export function LoginForm({ callbackUrl, google }: { callbackUrl: string; google
       </form>
       {google && (
         <>
-          <p className="small muted" style={{ textAlign: "center" }}>or</p>
+          <div className="or small muted"><span />or<span /></div>
           <button className="secondary" style={{ width: "100%" }} onClick={() => signIn("google", { callbackUrl })}>
             Continue with Google
           </button>

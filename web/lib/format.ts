@@ -61,3 +61,8 @@ export const CLAIM_KINDS: Record<string, { label: string; ask: string }> = {
   "mix-up": { label: "Mixed-up terms", ask: "Was each term used the right way round?" },
 };
 export const claimKind = (k: string) => CLAIM_KINDS[k] || { label: k, ask: "Worth a check." };
+
+/** Decisions hold both cuts (c001..) and content-check statements (f001..). */
+export const claimId = (i: number) => `f${String(i + 1).padStart(3, "0")}`;
+export const cutDecisionCount = (d: Record<string, string> | null | undefined) =>
+  Object.keys(d || {}).filter((k) => k.startsWith("c")).length;

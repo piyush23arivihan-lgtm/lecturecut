@@ -2,11 +2,12 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candidate, Decision } from "@/lib/db";
-import { claimKind, hms, kindColour, kindLabel } from "@/lib/format";
+import { claimId, claimKind, hms, kindColour, kindLabel } from "@/lib/format";
 import type { Claim, Line } from "@/lib/transcript";
 
 type Tab = "cuts" | "transcript" | "content";
 type Filter = "pending" | "approve" | "reject" | "all";
+type FactFilter = "pending" | "approve" | "reject" | "all";
 
 const decided = (d: Record<string, Decision>, c: Candidate) => d[c.id];
 
@@ -37,17 +38,25 @@ export function Workspace(props: {
   const [query, setQuery] = useState("");
   const [starting, setStarting] = useState(false);
   const [claimKindFilter, setClaimKindFilter] = useState("");
-  const [openClaim, setOpenClaim] = useState<number | null>(null);
+  const [openClaim, setOpenClaim] = useState<string | null>(null);
   const claimKinds = useMemo(() => {
     const n: Record<string, number> = {};
     for (const c of claims) n[c.kind] = (n[c.kind] || 0) + 1;
     return Object.entries(n).sort((a, b) => b[1] - a[1]);
   }, [claims]);
-  const shownClaims = claimKindFilter ? claims.filter((c) => c.kind === claimKindFilter) : claims;
+  const [factFilter, setFactFilter] = useState<FactFilter>("all");
+  // Each statement keeps its place in the list as its id (f001..), as cuts do (c001..).
+  const facts = useMemo(() => claims.map((c, i) => ({ ...c, id: claimId(i) })), [claims]);
 
   const approved = useMemo(() => candidates.filter((c) => decisions[c.id] === "approve"), [candidates, decisions]);
   const approvedSecs = approved.reduce((s, c) => s + (c.end - c.start), 0);
   const pending = candidates.filter((c) => !decisions[c.id]);
+  const factsOk = facts.filter((f) => decisions[f.id] === "approve");
+  const factsWrong = facts.filter((f) => decisions[f.id] === "reject");
+  const factsLeft = facts.length - factsOk.length - factsWrong.length;
+  const shownFacts = facts.filter((f) =>
+    (!claimKindFilter || f.kind === claimKindFilter) &&
+    (factFilter === "all" ? true : factFilter === "pending" ? !decisions[f.id] : decisions[f.id] === factFilter));
   const pendingSuggested = pending.filter((c) => c.suggested);
   const shown = candidates.filter((c) =>
     filter === "all" ? true : filter === "pending" ? !decisions[c.id] : decisions[c.id] === filter);
@@ -115,7 +124,18 @@ export function Workspace(props: {
     save(patch, before);
   };
 
-  const toggle = (c: Candidate, value: Decision) => decide([c.id], decisions[c.id] === value ? null : value);
+  const toggle = (c: { id: string }, value: Decision) => decide([c.id], decisions[c.id] === value ? null : value);
+
+  /** The statements marked wrong, as a text file for the teacher or the editor. */
+  const downloadWrong = () => {
+    const body = factsWrong.map((f) => `[${hms(f.t)}] (${claimKind(f.kind).label}) ${f.text}`).join("\n\n");
+    const blob = new Blob([`Statements marked wrong (${factsWrong.length})\n\n${body}\n`], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "wrong-statements.txt";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
 
   // Keyboard: A approve, R reject, J/K or arrows move, P preview.
   useEffect(() => {
@@ -282,32 +302,39 @@ export function Workspace(props: {
           <>
             <div className="toolbar">
               <div className="segmented">
-                <button className={claimKindFilter === "" ? "on" : ""} onClick={() => setClaimKindFilter("")}>All {claims.length}</button>
-                {claimKinds.map(([k, n]) => (
-                  <button key={k} className={claimKindFilter === k ? "on" : ""} onClick={() => setClaimKindFilter(k)}>
-                    {claimKind(k).label} {n}
-                  </button>
-                ))}
+                {([["all", `All ${facts.length}`], ["pending", `To check ${factsLeft}`],
+                   ["approve", `Correct ${factsOk.length}`], ["reject", `Wrong ${factsWrong.length}`]] as [FactFilter, string][])
+                  .map(([f, label]) => <button key={f} className={factFilter === f ? "on" : ""} onClick={() => setFactFilter(f)}>{label}</button>)}
+              </div>
+              <div className="row gap-s">
+                <select value={claimKindFilter} onChange={(e) => setClaimKindFilter(e.target.value)} aria-label="Kind of statement">
+                  <option value="">Every kind</option>
+                  {claimKinds.map(([k, n]) => <option key={k} value={k}>{claimKind(k).label} ({n})</option>)}
+                </select>
+                {factsWrong.length > 0 && <button className="ghost small" onClick={downloadWrong}>Download wrong list</button>}
               </div>
             </div>
             <p className="hint small muted">
-              Lines a subject expert should hear once: figures, definitions, “always / never”, exceptions and
-              easily mixed-up terms. They are picked by pattern, <b>not fact-checked</b>. Click ▶ to play the moment.
+              Figures, definitions, “always / never”, exceptions and easily mixed-up terms, picked by pattern and
+              <b> not fact-checked</b>. Play each one and mark it <b>Correct</b> or <b>Wrong</b>.
             </p>
             <div className="list-scroll claims">
-              {shownClaims.map((c, i) => {
+              {shownFacts.map((c) => {
                 const meta = claimKind(c.kind);
-                const open = openClaim === i;
+                const d = decisions[c.id];
+                const open = openClaim === c.id;
                 const at = lines.findIndex((l) => c.t >= l[0] - 0.5 && c.t < l[1] + 0.5);
                 return (
-                  <article key={i} className={`claim-card k-${c.kind}`}>
+                  <article key={c.id} className={`claim-card k-${c.kind} ${d ? `is-${d}` : ""}`}>
                     <header>
                       <button className="play" onClick={() => seek(c.t - 1, true, (c.end ?? c.t + 8) + 1)} title="Play this moment">
                         ▶ {hms(c.t)}
                       </button>
                       <span className={`tag kind k-${c.kind}`}>{meta.label}</span>
+                      {d === "approve" && <span className="tag ok">Correct</span>}
+                      {d === "reject" && <span className="tag bad">Wrong</span>}
                       <span className="grow" />
-                      <span className="small muted">{meta.ask}</span>
+                      <span className="small muted ask">{meta.ask}</span>
                     </header>
                     <p className={open ? "" : "clamp3"}>
                       {c.match ? (
@@ -318,11 +345,6 @@ export function Workspace(props: {
                         </>
                       ) : c.text}
                     </p>
-                    {(at > 0 || c.text.length > 160) && (
-                      <button className="linkish small" onClick={() => setOpenClaim(open ? null : i)}>
-                        {open ? "Less" : "More context"}
-                      </button>
-                    )}
                     {open && at >= 0 && (
                       <div className="context small">
                         {lines.slice(Math.max(0, at - 1), at + 2).map((l, k) => (
@@ -330,10 +352,27 @@ export function Workspace(props: {
                         ))}
                       </div>
                     )}
+                    <div className="claim-actions">
+                      {canDecide && (
+                        <>
+                          <button className={`choice ok ${d === "approve" ? "on" : ""}`} onClick={() => toggle(c, "approve")}>✓ Correct</button>
+                          <button className={`choice bad ${d === "reject" ? "on" : ""}`} onClick={() => toggle(c, "reject")}>✕ Wrong</button>
+                        </>
+                      )}
+                      <span className="grow" />
+                      {(at >= 0 || c.text.length > 160) && (
+                        <button className="linkish small" onClick={() => setOpenClaim(open ? null : c.id)}>
+                          {open ? "Less" : "More context"}
+                        </button>
+                      )}
+                    </div>
                   </article>
                 );
               })}
-              {claims.length === 0 && <p className="empty">No statements picked out.</p>}
+              {facts.length === 0 && <p className="empty">No statements picked out.</p>}
+              {facts.length > 0 && shownFacts.length === 0 && (
+                <p className="empty">{factFilter === "pending" ? "Every statement is checked." : "Nothing here."}</p>
+              )}
             </div>
           </>
         )}
@@ -350,6 +389,7 @@ export function Workspace(props: {
               {pending.length > 0
                 ? `${pending.length} not decided yet: these stay in the video unless you approve them.`
                 : "Every cut is decided."}
+              {facts.length > 0 && ` · Content: ${factsOk.length} correct, ${factsWrong.length} wrong, ${factsLeft} to check`}
               {saving === "saving" && " · Saving…"}
               {saving === "saved" && " · Saved"}
             </div>

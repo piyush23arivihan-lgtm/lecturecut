@@ -14,13 +14,28 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   const safeCallback = callbackUrl && callbackUrl.startsWith("/") && !callbackUrl.startsWith("//") ? callbackUrl : "/";
   return (
     <div className="auth">
-      <div className="card">
+      <section className="auth-art">
+        <span className="ring a" /><span className="ring b" />
+        <div className="sn-brand">
+          <span className="icon-tile light">✂</span>
+          <span><b>lecturecut</b><small>NEET · Biology, Chemistry, Physics</small></span>
+        </div>
+        <div>
+          <h2>Raw lecture se clean edit, ek jagah.</h2>
+          <ul>
+            <li>Silence, khaasi, paani, retakes apne aap pakde jaate hain</li>
+            <li>Har cut aap approve karte ho, tabhi lagta hai</li>
+            <li>Transcript aur content check saath mein</li>
+          </ul>
+        </div>
+        <p className="small">Account admin banata hai. Login nahi ho raha to admin se baat karo.</p>
+      </section>
+      <section className="auth-form">
         <h1>Sign in</h1>
         <p className="muted small">Use the email and password your admin gave you.</p>
         {error && <div className="notice bad small">{MESSAGES[error] || "Sign-in failed, try again."}</div>}
         <LoginForm callbackUrl={safeCallback} google={googleEnabled()} />
-      </div>
-      <p className="small muted" style={{ textAlign: "center" }}>No account? Ask an admin of your team to add you.</p>
+      </section>
     </div>
   );
 }

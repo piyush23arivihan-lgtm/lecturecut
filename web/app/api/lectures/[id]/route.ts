@@ -21,7 +21,8 @@ const DECIDABLE = (status: string, job: string) => status === "review" || status
  * action:
  *  start   all parts uploaded -> queue the analysis
  *  retry   failed -> queue the same step again
- *  decide  { decisions: { <candidate id>: "approve" | "reject" | null } } merged into the saved ones
+ *  decide  { decisions: { <id>: "approve" | "reject" | null } } merged into the saved ones.
+ *          c001.. = cuts (approve = cut it); f001.. = content-check statements (approve = correct, reject = wrong)
  *  render  make the edited video from the approved cuts only
  *  reanalyse  run the analysis again (newer detectors); clears decisions
  */
@@ -52,7 +53,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const set: Record<string, Decision> = {};
     const unset: string[] = [];
     for (const [id, v] of Object.entries(body.decisions || {}).slice(0, 2000)) {
-      if (!/^c\d{1,5}$/.test(id)) continue;
+      if (!/^[cf]\d{1,5}$/.test(id)) continue;
       if (v === "approve" || v === "reject") set[id] = v;
       else unset.push(id);
     }

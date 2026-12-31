@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { q, type Lecture } from "@/lib/db";
-import { hms, statusText, when } from "@/lib/format";
+import { cutDecisionCount, hms, statusText, when } from "@/lib/format";
 import { SUBJECTS, subjectName } from "@/lib/subjects";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +86,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ v
             </thead>
             <tbody>
               {shown.map((l) => {
-                const decided = Object.keys(l.decisions || {}).length;
+                const decided = cutDecisionCount(l.decisions);
                 const final = l.summary?.final;
                 return (
                   <tr key={l.id} className="clickable">
